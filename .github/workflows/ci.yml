@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test & Smoke Check (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check server.js
+          for file in public/*.js test/*.js; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+      - name: Run unit and dataset tests
+        run: npm test
+
+      - name: Smoke test HTTP server
+        run: |
+          PORT=8080 node server.js &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:8080/api/health > /dev/null; then
+              break
+            fi
+            sleep 0.25
+          done
+
+          curl -sf http://127.0.0.1:8080/ | grep -qi "GLOSSAREEL"
+          curl -sf http://127.0.0.1:8080/api/health | node -e "
+            const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            if (data.status !== 'ok') process.exit(1);
+          "
+          curl -sf 'http://127.0.0.1:8080/api/word?mode=dictionary' | node -e "
+            const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            if (!data.word || data.mode !== 'dictionary') process.exit(1);
+          "
+          curl -sf 'http://127.0.0.1:8080/api/word?mode=songs' | node -e "
+            const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            if (!data.word || data.mode !== 'songs') process.exit(1);
+          "
+          curl -sf http://127.0.0.1:8080/manifest.webmanifest > /dev/null
+          curl -sf http://127.0.0.1:8080/sw.js > /dev/null
+
+  pwa-assets:
+    name: Validate PWA & Capacitor Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate manifest, service worker shell, and Capacitor config
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            // 1. Validate capacitor.config.json
+            const cap = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            const webDir = path.resolve(cap.webDir);
+            if (!fs.existsSync(webDir) || !fs.statSync(webDir).isDirectory()) {
+              throw new Error('Capacitor webDir does not exist: ' + cap.webDir);
+            }
+
+            // 2. Validate manifest.webmanifest and icon paths
+            const manifest = JSON.parse(fs.readFileSync('public/manifest.webmanifest', 'utf8'));
+            for (const icon of manifest.icons || []) {
+              const iconPath = path.join('public', icon.src.replace(/^\//, ''));
+              if (!fs.existsSync(iconPath)) {
+                throw new Error('Missing manifest icon: ' + iconPath);
+              }
+            }
+
+            // 3. Validate APP_SHELL entries in public/sw.js
+            const sw = fs.readFileSync('public/sw.js', 'utf8');
+            const match = sw.match(/const APP_SHELL\s*=\s*\[([\s\S]*?)\];/);
+            if (!match) {
+              throw new Error('Could not find APP_SHELL array in public/sw.js');
+            }
+            const entries = [...match[1].matchAll(/['\"]([^'\"]+)['\"]/g)].map((m) => m[1]);
+            if (entries.length === 0) {
+              throw new Error('APP_SHELL in public/sw.js is empty');
+            }
+            for (const entry of entries) {
+              const target = entry === '/' ? 'index.html' : entry.replace(/^\//, '');
+              const fullPath = path.join('public', target);
+              if (!fs.existsSync(fullPath)) {
+                throw new Error('Missing APP_SHELL asset in public/sw.js: ' + fullPath);
+              }
+            }
+
+            // 4. Validate JSON files in public/data/
+            for (const file of fs.readdirSync('public/data').filter((f) => f.endsWith('.json'))) {
+              const fullPath = path.join('public/data', file);
+              const data = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+              if (!Array.isArray(data) || data.length === 0) {
+                throw new Error('Dataset must be a non-empty JSON array: ' + fullPath);
+              }
+            }
+
+            console.log('Validated capacitor.config.json, manifest.webmanifest, ' + entries.length + ' APP_SHELL entries, and public/data JSON files.');
+          "
