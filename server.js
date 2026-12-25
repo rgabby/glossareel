@@ -5,11 +5,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+const {
+  DEFAULT_ROTATION_INTERVAL_MS,
+  DEFAULT_MIN_WORDS,
+  DEFAULT_MAX_WORDS,
+  DEFAULT_USER_AGENT,
+  cleanWiktionaryHtml,
+  createRotationManager
+} = require('./lib/word-rotation');
+
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DICTIONARY_WORDS_PATH = path.join(PUBLIC_DIR, 'data', 'wiktionary-words.json');
 const SONG_WORDS_PATH = path.join(PUBLIC_DIR, 'data', 'song-words.json');
+const SONG_RESERVE_PATH = path.join(__dirname, 'data', 'song-words-reserve.json');
+const WIKTIONARY_USER_AGENT = process.env.WIKTIONARY_USER_AGENT || DEFAULT_USER_AGENT;
+const MAX_WIKTIONARY_CACHE_SIZE = 1200;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -26,36 +38,57 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2'
 };
 
+function readJsonArraySafe(filePath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 const WORD_POOLS = {
   dictionary: JSON.parse(fs.readFileSync(DICTIONARY_WORDS_PATH, 'utf8')),
   songs: JSON.parse(fs.readFileSync(SONG_WORDS_PATH, 'utf8'))
 };
 
+const SONG_RESERVE_POOL = readJsonArraySafe(SONG_RESERVE_PATH);
+
 const wiktionaryCache = new Map();
+
+function setCachedDefinition(word, value) {
+  if (wiktionaryCache.has(word)) {
+    wiktionaryCache.delete(word);
+  } else if (wiktionaryCache.size >= MAX_WIKTIONARY_CACHE_SIZE) {
+    const oldestKey = wiktionaryCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      wiktionaryCache.delete(oldestKey);
+    }
+  }
+  wiktionaryCache.set(word, value);
+}
+
+function parsePositiveInt(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+const rotationEnabled = process.env.ROTATION_ENABLED !== '0' && process.env.ROTATION_ENABLED !== 'false';
+const rotationManager = createRotationManager({
+  pools: WORD_POOLS,
+  songReserve: SONG_RESERVE_POOL,
+  wiktionaryCache,
+  enabled: rotationEnabled,
+  offlineOnly: process.env.OFFLINE_ONLY === '1',
+  intervalMs: parsePositiveInt(process.env.ROTATION_INTERVAL_MS, DEFAULT_ROTATION_INTERVAL_MS),
+  minWords: parsePositiveInt(process.env.ROTATION_MIN_WORDS, DEFAULT_MIN_WORDS),
+  maxWords: parsePositiveInt(process.env.ROTATION_MAX_WORDS, DEFAULT_MAX_WORDS),
+  rotateOnStartup: process.env.ROTATE_ON_STARTUP === '1',
+  userAgent: WIKTIONARY_USER_AGENT
+});
 
 function wiktionaryUrl(word) {
   return `https://en.wiktionary.org/wiki/${encodeURIComponent(word)}#English`;
-}
-
-/**
- * Strips HTML markup and decodes common HTML entities returned by Wiktionary's REST API.
- */
-function cleanWiktionaryHtml(html) {
-  if (typeof html !== 'string') return '';
-  const text = html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .trim();
-
-  if (!text) return '';
-  return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? '' : '.');
 }
 
 /**
@@ -114,7 +147,7 @@ async function enrichFromWiktionaryApi(baseEntry, mode) {
       signal: controller.signal,
       headers: {
         'Accept': 'application/json',
-        'User-Agent': 'Glossareel/1.0 (https://en.wiktionary.org/)'
+        'User-Agent': WIKTIONARY_USER_AGENT
       }
     });
 
@@ -151,10 +184,7 @@ async function enrichFromWiktionaryApi(baseEntry, mode) {
       definition: pickedDef
     };
 
-    if (wiktionaryCache.size >= 600) {
-      wiktionaryCache.clear();
-    }
-    wiktionaryCache.set(baseEntry.word, liveFields);
+    setCachedDefinition(baseEntry.word, liveFields);
 
     return {
       ...baseEntry,
@@ -250,12 +280,14 @@ const server = http.createServer(async (req, res) => {
       wordCounts: {
         dictionary: WORD_POOLS.dictionary.length,
         songs: WORD_POOLS.songs.length
-      }
+      },
+      rotation: rotationManager.getStatus()
     });
     return;
   }
 
   if (url.pathname === '/api/word') {
+    rotationManager.maybeRotateIfDue();
     const mode = url.searchParams.get('mode') || 'dictionary';
     const exclude = url.searchParams.get('exclude') || '';
     const { entry, mode: resolvedMode } = pickRandomLocalEntry(mode, exclude);
@@ -267,6 +299,15 @@ const server = http.createServer(async (req, res) => {
   serveStaticFile(req, res, url.pathname);
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Glossareel listening on http://localhost:${PORT}`);
+server.on('close', () => {
+  rotationManager.stop();
 });
+
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    rotationManager.start();
+    console.log(`Glossareel listening on http://localhost:${PORT}`);
+  });
+}
+
+module.exports = { server, rotationManager, WORD_POOLS, SONG_RESERVE_POOL };

@@ -23,7 +23,7 @@ Switch between modes anytime using the pill toggle at the top of the app. While 
 | Feature | Regular Mode (**Word**) | Lyric Mode (**Lyric**) |
 | --- | --- | --- |
 | **Purpose** | General word discovery or harder vocabulary challenges | *Grab the Mic*-style song lyric gameplay |
-| **Word Pool** | **304** curated English dictionary words (`public/data/wiktionary-words.json`) | **287** iconic, singable English song-lyric words (`public/data/song-words.json`) |
+| **Word Pool** | **350** curated English dictionary words (`public/data/wiktionary-words.json`), rotating **10–25** words every 24h from Wiktionary | **350** iconic, singable English song-lyric words (`public/data/song-words.json`), rotating **10–25** words every 24h from a **224-word** curated reserve bank (`data/song-words-reserve.json`) |
 | **Tagline & Idle Reel** | *Spin the reel. Meet your word.* (`SPIN`) | *Spin the reel. Find the melody.* (`SING`) |
 | **Reveal Prompt** | *Press SPIN to draw again* | *Sing a lyric with this word* |
 | **Visual Theme** | Warm editorial paper + Material 3 Expressive light theme (`#FFF8F6`) with serif masthead | Tron neon grid dark theme (`#050914`) with blocky rock-and-roll display typography |
@@ -34,9 +34,13 @@ Switch between modes anytime using the pill toggle at the top of the app. While 
 
 ## Dictionary Source & Offline Support
 
-- **Live Wiktionary Enrichment:** When running on the Node.js server with internet access, `GET /api/word` enriches definitions and parts of speech live from the free public **Wiktionary REST API** (`https://en.wiktionary.org/api/rest_v1/page/definition/<word>`)—no API key required—with in-memory caching and automatic fallback to bundled definitions.
-- **Health Endpoint:** `GET /api/health` returns server status and active word counts for both pools.
-- **100% Offline Capable:** When offline, installed as a PWA, or packaged inside native Android/iOS Capacitor shells, GLOSSAREEL draws directly from its bundled JSON datasets. Set `OFFLINE_ONLY=1` to force offline-only behavior on the Node.js server.
+- **Daily 24-Hour Word Rotation:** Every 24 hours, the Node.js server automatically replaces **10–25** random words in each active pool:
+  - **Regular Mode:** Fetches fresh, filtered English lemmas (4–12 letters, IPA pronunciation, hyphenated syllables, and clean definitions) politely from Wiktionary's public Action & REST APIs using sequential throttling, a compliant `User-Agent`, and `429`/`Retry-After` backoff—keeping daily usage to a few dozen requests (well within Wikimedia's 200 req/min limit).
+  - **Lyric Mode:** Swaps 10–25 active words with the curated 224-word reserve bank (`data/song-words-reserve.json`) so every Lyric prompt stays singable and works even in offline mode.
+  - Configure via optional environment variables: `ROTATION_ENABLED` (`0` to disable), `ROTATION_INTERVAL_MS` (default `86400000`), `ROTATION_MIN_WORDS` (`10`), `ROTATION_MAX_WORDS` (`25`), `ROTATE_ON_STARTUP` (`1` to rotate immediately at boot), and `WIKTIONARY_USER_AGENT`.
+- **Live Wiktionary Enrichment:** When running on the Node.js server with internet access, `GET /api/word` enriches definitions and parts of speech live from the free public **Wiktionary REST API** (`https://en.wiktionary.org/api/rest_v1/page/definition/<word>`)—no API key required—with bounded in-memory caching and automatic fallback to bundled definitions.
+- **Health Endpoint:** `GET /api/health` returns server status, active word counts for both pools, and current daily rotation status.
+- **100% Offline Capable:** When offline, installed as a PWA, or packaged inside native Android/iOS Capacitor shells, GLOSSAREEL draws directly from its bundled JSON datasets. Set `OFFLINE_ONLY=1` to force offline-only behavior on the Node.js server (Lyric reserve rotation still runs locally).
 - **Attribution:** Every revealed word links to its full English Wiktionary entry (`en.wiktionary.org`). Wiktionary text is available under the [Creative Commons Attribution-ShareAlike 4.0 License](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ---

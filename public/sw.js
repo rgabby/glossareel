@@ -1,4 +1,4 @@
-const CACHE_NAME = 'glossareel-v13';
+const CACHE_NAME = 'glossareel-v14';
 const APP_SHELL = [
   '/',
   '/index.html',
