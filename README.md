@@ -23,7 +23,7 @@ Switch between modes anytime using the pill toggle at the top of the app. While 
 | Feature | Regular Mode (**Word**) | Lyric Mode (**Lyric**) |
 | --- | --- | --- |
 | **Purpose** | General word discovery or harder vocabulary challenges | *Grab the Mic*-style song lyric gameplay |
-| **Word Pool** | **304** curated English dictionary words (`public/data/wiktionary-words.json`) | **287** iconic, singable English song-lyric words (`public/data/song-words.json`) |
+| **Word Pool** | **350** active English dictionary words (`public/data/wiktionary-words.json`) + **3,000-word** local reserve (`public/data/wiktionary-words-reserve.json`) | **350** active singable English song-lyric words (`public/data/song-words.json`) + **3,000-word** local reserve (`public/data/song-words-reserve.json`) |
 | **Tagline & Idle Reel** | *Spin the reel. Meet your word.* (`SPIN`) | *Spin the reel. Find the melody.* (`SING`) |
 | **Reveal Prompt** | *Press SPIN to draw again* | *Sing a lyric with this word* |
 | **Visual Theme** | Warm editorial paper + Material 3 Expressive light theme (`#FFF8F6`) with serif masthead | Tron neon grid dark theme (`#050914`) with blocky rock-and-roll display typography |
@@ -32,12 +32,14 @@ Switch between modes anytime using the pill toggle at the top of the app. While 
 
 ---
 
-## Dictionary Source & Offline Support
+## On-Device Rotation & Offline Support
 
-- **Live Wiktionary Enrichment:** When running on the Node.js server with internet access, `GET /api/word` enriches definitions and parts of speech live from the free public **Wiktionary REST API** (`https://en.wiktionary.org/api/rest_v1/page/definition/<word>`)—no API key required—with in-memory caching and automatic fallback to bundled definitions.
-- **Health Endpoint:** `GET /api/health` returns server status and active word counts for both pools.
-- **100% Offline Capable:** When offline, installed as a PWA, or packaged inside native Android/iOS Capacitor shells, GLOSSAREEL draws directly from its bundled JSON datasets. Set `OFFLINE_ONLY=1` to force offline-only behavior on the Node.js server.
-- **Attribution:** Every revealed word links to its full English Wiktionary entry (`en.wiktionary.org`). Wiktionary text is available under the [Creative Commons Attribution-ShareAlike 4.0 License](https://creativecommons.org/licenses/by-sa/4.0/).
+- **Zero-Server 24-Hour Shuffled-Queue Rotation:** Both modes run **100% on-device** via `public/rotation.js` and IndexedDB—no backend server or runtime external API calls required for web, PWA, or native Android/iOS apps:
+  - Every 24 hours, **10–25** random words in the active 350-word deck are replaced from a pre-shuffled **3,000-word** local reserve queue (~6 months of strictly unique daily rotations before any retired word re-enters the queue).
+  - Bumping `PACK_VERSION` in `public/rotation.js` seamlessly refreshes the reserve queue on future app updates while preserving each device's current active deck.
+- **100% Offline Capable:** All active and reserve datasets live inside `public/data/`, pre-cached by `public/sw.js` for PWAs and bundled natively by Capacitor for Android/iOS.
+- **Health Endpoint:** When serving via the optional Node.js static server, `GET /api/health` returns server status and active + reserve word counts for both modes.
+- **Attribution:** Every revealed word links directly to its full English Wiktionary entry (`en.wiktionary.org`). Reserve definitions are adapted from [Open English WordNet](https://github.com/globalwordnet/english-wordnet) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with IPA pronunciations derived from the [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) and syllable breaks from the public-domain Moby Hyphenation List.
 
 ---
 
@@ -49,11 +51,7 @@ Requires **Node.js 20+** (no third-party runtime dependencies required).
 npm start
 ```
 
-The server listens on `PORT` (default `8080`, available at `http://localhost:8080`). To run without calling the live Wiktionary API:
-
-```bash
-OFFLINE_ONLY=1 npm start
-```
+The server listens on `PORT` (default `8080`, available at `http://localhost:8080`). Because all rotation and word pools run client-side, you can also serve `public/` directly from any static host (or package it with Capacitor) with no server required.
 
 ---
 

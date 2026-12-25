@@ -1,14 +1,17 @@
-const CACHE_NAME = 'glossareel-v13';
+const CACHE_NAME = 'glossareel-v15';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
   '/audio.js',
+  '/rotation.js',
   '/app.js',
   '/manifest.webmanifest',
   '/fonts/Roboto-Black.ttf',
   '/data/wiktionary-words.json',
+  '/data/wiktionary-words-reserve.json',
   '/data/song-words.json',
+  '/data/song-words-reserve.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',

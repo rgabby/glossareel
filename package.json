@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "test": "node --test",
     "cap:add:android": "npx --yes @capacitor/cli add android",
     "cap:add:ios": "npx --yes @capacitor/cli add ios",
     "cap:sync": "npx --yes @capacitor/cli sync",
