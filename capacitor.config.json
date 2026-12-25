@@ -1,0 +1,17 @@
+{
+  "appId": "com.glossareel.app",
+  "appName": "GLOSSAREEL",
+  "webDir": "public",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "ios": {
+    "contentInset": "always",
+    "backgroundColor": "#F6F3EC"
+  },
+  "android": {
+    "backgroundColor": "#F6F3EC"
+  }
+}

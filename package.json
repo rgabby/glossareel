@@ -1,0 +1,18 @@
+{
+  "name": "glossareel",
+  "version": "1.0.0",
+  "description": "GLOSSAREEL — Spin the reel. Meet your word. A web, Android, and iOS random word & song lyric slot-machine app.",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "cap:add:android": "npx --yes @capacitor/cli add android",
+    "cap:add:ios": "npx --yes @capacitor/cli add ios",
+    "cap:sync": "npx --yes @capacitor/cli sync",
+    "cap:open:android": "npx --yes @capacitor/cli open android",
+    "cap:open:ios": "npx --yes @capacitor/cli open ios"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
