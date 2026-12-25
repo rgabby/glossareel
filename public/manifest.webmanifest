@@ -1,0 +1,25 @@
+{
+  "name": "GLOSSAREEL — Spin the reel. Meet your word.",
+  "short_name": "GLOSSAREEL",
+  "description": "Spin the reel. Meet your word. Roll a random Wiktionary word or English song lyric.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F6F3EC",
+  "theme_color": "#B8292F",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
