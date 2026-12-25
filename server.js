@@ -5,23 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const {
-  DEFAULT_ROTATION_INTERVAL_MS,
-  DEFAULT_MIN_WORDS,
-  DEFAULT_MAX_WORDS,
-  DEFAULT_USER_AGENT,
-  cleanWiktionaryHtml,
-  createRotationManager
-} = require('./lib/word-rotation');
-
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DICTIONARY_WORDS_PATH = path.join(PUBLIC_DIR, 'data', 'wiktionary-words.json');
+const DICTIONARY_RESERVE_PATH = path.join(PUBLIC_DIR, 'data', 'wiktionary-words-reserve.json');
 const SONG_WORDS_PATH = path.join(PUBLIC_DIR, 'data', 'song-words.json');
-const SONG_RESERVE_PATH = path.join(__dirname, 'data', 'song-words-reserve.json');
-const WIKTIONARY_USER_AGENT = process.env.WIKTIONARY_USER_AGENT || DEFAULT_USER_AGENT;
-const MAX_WIKTIONARY_CACHE_SIZE = 1200;
+const SONG_RESERVE_PATH = path.join(PUBLIC_DIR, 'data', 'song-words-reserve.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -48,44 +38,14 @@ function readJsonArraySafe(filePath) {
 }
 
 const WORD_POOLS = {
-  dictionary: JSON.parse(fs.readFileSync(DICTIONARY_WORDS_PATH, 'utf8')),
-  songs: JSON.parse(fs.readFileSync(SONG_WORDS_PATH, 'utf8'))
+  dictionary: readJsonArraySafe(DICTIONARY_WORDS_PATH),
+  songs: readJsonArraySafe(SONG_WORDS_PATH)
 };
 
-const SONG_RESERVE_POOL = readJsonArraySafe(SONG_RESERVE_PATH);
-
-const wiktionaryCache = new Map();
-
-function setCachedDefinition(word, value) {
-  if (wiktionaryCache.has(word)) {
-    wiktionaryCache.delete(word);
-  } else if (wiktionaryCache.size >= MAX_WIKTIONARY_CACHE_SIZE) {
-    const oldestKey = wiktionaryCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      wiktionaryCache.delete(oldestKey);
-    }
-  }
-  wiktionaryCache.set(word, value);
-}
-
-function parsePositiveInt(raw, fallback) {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-}
-
-const rotationEnabled = process.env.ROTATION_ENABLED !== '0' && process.env.ROTATION_ENABLED !== 'false';
-const rotationManager = createRotationManager({
-  pools: WORD_POOLS,
-  songReserve: SONG_RESERVE_POOL,
-  wiktionaryCache,
-  enabled: rotationEnabled,
-  offlineOnly: process.env.OFFLINE_ONLY === '1',
-  intervalMs: parsePositiveInt(process.env.ROTATION_INTERVAL_MS, DEFAULT_ROTATION_INTERVAL_MS),
-  minWords: parsePositiveInt(process.env.ROTATION_MIN_WORDS, DEFAULT_MIN_WORDS),
-  maxWords: parsePositiveInt(process.env.ROTATION_MAX_WORDS, DEFAULT_MAX_WORDS),
-  rotateOnStartup: process.env.ROTATE_ON_STARTUP === '1',
-  userAgent: WIKTIONARY_USER_AGENT
-});
+const RESERVE_POOLS = {
+  dictionary: readJsonArraySafe(DICTIONARY_RESERVE_PATH),
+  songs: readJsonArraySafe(SONG_RESERVE_PATH)
+};
 
 function wiktionaryUrl(word) {
   return `https://en.wiktionary.org/wiki/${encodeURIComponent(word)}#English`;
@@ -109,95 +69,6 @@ function pickRandomLocalEntry(mode, excludeWord) {
     candidate = pool[crypto.randomInt(pool.length)];
   }
   return { entry: candidate, mode: poolKey };
-}
-
-/**
- * Enriches a selected word with a live definition from the free public Wiktionary REST API
- * (no API key required), gracefully falling back to the bundled offline entry when unavailable.
- */
-async function enrichFromWiktionaryApi(baseEntry, mode) {
-  const fallback = {
-    ...baseEntry,
-    mode,
-    url: wiktionaryUrl(baseEntry.word),
-    source: 'bundled'
-  };
-
-  if (process.env.OFFLINE_ONLY === '1') {
-    return fallback;
-  }
-
-  const cached = wiktionaryCache.get(baseEntry.word);
-  if (cached) {
-    return {
-      ...baseEntry,
-      ...cached,
-      mode,
-      url: wiktionaryUrl(baseEntry.word),
-      source: 'wiktionary-api'
-    };
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 1500);
-
-  try {
-    const endpoint = `https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(baseEntry.word)}`;
-    const response = await fetch(endpoint, {
-      signal: controller.signal,
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': WIKTIONARY_USER_AGENT
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Wiktionary API returned ${response.status}`);
-    }
-
-    const payload = await response.json();
-    const enEntries = Array.isArray(payload && payload.en) ? payload.en : [];
-    let pickedPos = baseEntry.partOfSpeech;
-    let pickedDef = '';
-
-    for (const section of enEntries) {
-      const defs = Array.isArray(section && section.definitions) ? section.definitions : [];
-      for (const item of defs) {
-        const cleaned = cleanWiktionaryHtml(item && item.definition);
-        if (cleaned && cleaned.length >= 12 && cleaned.length <= 220) {
-          pickedDef = cleaned;
-          if (typeof section.partOfSpeech === 'string' && section.partOfSpeech.trim()) {
-            pickedPos = section.partOfSpeech.trim().toLowerCase();
-          }
-          break;
-        }
-      }
-      if (pickedDef) break;
-    }
-
-    if (!pickedDef) {
-      return fallback;
-    }
-
-    const liveFields = {
-      partOfSpeech: pickedPos,
-      definition: pickedDef
-    };
-
-    setCachedDefinition(baseEntry.word, liveFields);
-
-    return {
-      ...baseEntry,
-      ...liveFields,
-      mode,
-      url: wiktionaryUrl(baseEntry.word),
-      source: 'wiktionary-api'
-    };
-  } catch {
-    return fallback;
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 function sendJson(res, statusCode, body) {
@@ -263,7 +134,7 @@ function serveStaticFile(req, res, pathname) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => {
   const method = req.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -276,38 +147,39 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/health') {
     sendJson(res, 200, {
       status: 'ok',
-      dictionary: 'wiktionary',
+      architecture: 'on-device-shuffled-queue',
       wordCounts: {
         dictionary: WORD_POOLS.dictionary.length,
         songs: WORD_POOLS.songs.length
       },
-      rotation: rotationManager.getStatus()
+      reserveCounts: {
+        dictionary: RESERVE_POOLS.dictionary.length,
+        songs: RESERVE_POOLS.songs.length
+      }
     });
     return;
   }
 
   if (url.pathname === '/api/word') {
-    rotationManager.maybeRotateIfDue();
     const mode = url.searchParams.get('mode') || 'dictionary';
     const exclude = url.searchParams.get('exclude') || '';
     const { entry, mode: resolvedMode } = pickRandomLocalEntry(mode, exclude);
-    const enriched = await enrichFromWiktionaryApi(entry, resolvedMode);
-    sendJson(res, 200, enriched);
+    sendJson(res, 200, {
+      ...entry,
+      mode: resolvedMode,
+      url: wiktionaryUrl(entry.word),
+      source: 'bundled'
+    });
     return;
   }
 
   serveStaticFile(req, res, url.pathname);
 });
 
-server.on('close', () => {
-  rotationManager.stop();
-});
-
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    rotationManager.start();
     console.log(`Glossareel listening on http://localhost:${PORT}`);
   });
 }
 
-module.exports = { server, rotationManager, WORD_POOLS, SONG_RESERVE_POOL };
+module.exports = { server, WORD_POOLS, RESERVE_POOLS };

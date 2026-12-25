@@ -47,6 +47,9 @@
   const spinButton = document.getElementById('spin-btn');
   const spinLabel = document.getElementById('spin-label');
 
+  const rotationStore = window.GlossareelRotation
+    ? window.GlossareelRotation.createOnDevicePoolStore()
+    : null;
   const localPoolPromises = {};
   let currentMode = 'dictionary';
   let lastWordByMode = { dictionary: '', songs: '' };
@@ -63,11 +66,15 @@
   }
 
   /**
-   * Loads the bundled word list for the given mode so the app works seamlessly
-   * offline in PWAs and native Capacitor Android/iOS builds.
+   * Loads (and rotates every 24h via the on-device shuffled reserve queue) the
+   * active 350-word deck for the given mode so web, PWA, and native Capacitor
+   * apps work identically and 100% offline with zero server dependency.
    */
   function getLocalPool(modeId) {
     const cfg = MODES[modeId] || MODES.dictionary;
+    if (rotationStore) {
+      return rotationStore.getActivePool(cfg.id);
+    }
     if (!localPoolPromises[cfg.id]) {
       localPoolPromises[cfg.id] = fetch(cfg.dataFile).then((res) => {
         if (!res.ok) throw new Error(`Failed to load ${cfg.id} word list`);
@@ -78,27 +85,14 @@
   }
 
   /**
-   * Fetches a random Wiktionary word for the active mode from the backend API
-   * when available, falling back transparently to the bundled dataset offline.
+   * Picks a random word for the active mode from the on-device active deck
+   * (automatically applying any due 24-hour reserve rotations first).
    */
   async function fetchRandomWord(modeId) {
     const lastWord = lastWordByMode[modeId] || '';
-    const canCallApi = window.location.protocol === 'http:' || window.location.protocol === 'https:';
 
-    if (canCallApi) {
-      try {
-        const params = new URLSearchParams({ mode: modeId });
-        if (lastWord) params.set('exclude', lastWord);
-        const res = await fetch(`./api/word?${params.toString()}`, { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && typeof data.word === 'string' && data.word.length > 0) {
-            return data;
-          }
-        }
-      } catch {
-        // Fall through to bundled offline dictionary
-      }
+    if (rotationStore) {
+      return rotationStore.pickRandomWord(modeId, lastWord);
     }
 
     const words = await getLocalPool(modeId);
@@ -476,6 +470,12 @@
   applyMode(currentMode, true);
   getLocalPool('dictionary').catch(() => {});
   getLocalPool('songs').catch(() => {});
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      getLocalPool(currentMode).catch(() => {});
+    }
+  });
 
   spinButton.addEventListener('click', handleSpin);
 

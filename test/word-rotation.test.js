@@ -6,380 +6,225 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const {
-  DEFAULT_USER_AGENT,
-  extractEnglishSection,
-  extractPronunciationAndSyllables,
-  pickDefinitionFromRestPayload,
-  parseRetryAfterMs,
-  fetchFreshWiktionaryWords,
-  createRotationManager
-} = require('../lib/word-rotation');
+  PACK_VERSION,
+  ROTATION_INTERVAL_MS,
+  createInitialModeState,
+  applyPackUpgrade,
+  rotateModeStateOnce,
+  applyDueRotations,
+  createOnDevicePoolStore
+} = require('../public/rotation');
 
 const ROOT_DIR = path.join(__dirname, '..');
-const DICT_WORDS = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/wiktionary-words.json'), 'utf8'));
-const SONG_WORDS = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/song-words.json'), 'utf8'));
-const SONG_RESERVE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data/song-words-reserve.json'), 'utf8'));
+const DICT_ACTIVE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/wiktionary-words.json'), 'utf8'));
+const DICT_RESERVE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/wiktionary-words-reserve.json'), 'utf8'));
+const SONG_ACTIVE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/song-words.json'), 'utf8'));
+const SONG_RESERVE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/data/song-words-reserve.json'), 'utf8'));
 
-test('Both active pools contain 350 valid unique words and Lyric reserve is disjoint', () => {
-  assert.equal(DICT_WORDS.length, 350, 'Expected 350 Regular mode words');
-  assert.equal(SONG_WORDS.length, 350, 'Expected 350 Lyric mode words');
-  assert.ok(SONG_RESERVE.length >= 100, 'Expected a substantial curated Lyric reserve bank');
-
-  const seenDict = new Set();
-  for (const entry of DICT_WORDS) {
-    assert.match(entry.word, /^[a-z]{4,12}$/, `Invalid dictionary word format: ${entry.word}`);
-    assert.ok(!seenDict.has(entry.word), `Duplicate word in dictionary: ${entry.word}`);
-    seenDict.add(entry.word);
+function validateDataset(entries, { expectedCount, wordPattern, label, disjointFrom = null }) {
+  assert.equal(entries.length, expectedCount, `Expected ${expectedCount} entries in ${label}`);
+  const seen = new Set();
+  for (const entry of entries) {
+    assert.match(entry.word, wordPattern, `Invalid word format in ${label}: ${entry.word}`);
+    assert.ok(!seen.has(entry.word), `Duplicate word in ${label}: ${entry.word}`);
+    if (disjointFrom) {
+      assert.ok(!disjointFrom.has(entry.word), `Word "${entry.word}" overlaps between active and ${label}`);
+    }
+    seen.add(entry.word);
     for (const field of ['syllables', 'pronunciation', 'partOfSpeech', 'definition']) {
-      assert.equal(typeof entry[field], 'string');
-      assert.ok(entry[field].trim().length > 0, `Missing ${field} on ${entry.word}`);
+      assert.equal(typeof entry[field], 'string', `Non-string ${field} on ${entry.word} in ${label}`);
+      assert.ok(entry[field].trim().length > 0, `Empty ${field} on ${entry.word} in ${label}`);
     }
   }
+  return seen;
+}
 
-  const activeWords = new Set();
-  for (const entry of SONG_WORDS) {
-    assert.match(entry.word, /^[a-z]{4,10}$/, `Invalid active lyric word format: ${entry.word}`);
-    assert.ok(!activeWords.has(entry.word), `Duplicate word in active songs: ${entry.word}`);
-    activeWords.add(entry.word);
-    for (const field of ['syllables', 'pronunciation', 'partOfSpeech', 'definition']) {
-      assert.equal(typeof entry[field], 'string');
-      assert.ok(entry[field].trim().length > 0, `Missing ${field} on ${entry.word}`);
-    }
-  }
+test('Both modes have 350 active words and 3,000 disjoint, valid reserve words', () => {
+  const dictActiveSet = validateDataset(DICT_ACTIVE, {
+    expectedCount: 350,
+    wordPattern: /^[a-z]{4,12}$/,
+    label: 'wiktionary-words.json'
+  });
+  validateDataset(DICT_RESERVE, {
+    expectedCount: 3000,
+    wordPattern: /^[a-z]{4,12}$/,
+    label: 'wiktionary-words-reserve.json',
+    disjointFrom: dictActiveSet
+  });
 
-  const seenReserve = new Set();
-  for (const entry of SONG_RESERVE) {
-    assert.match(entry.word, /^[a-z]{4,10}$/, `Invalid lyric reserve word format: ${entry.word}`);
-    assert.ok(!activeWords.has(entry.word), `Duplicate word across active and reserve: ${entry.word}`);
-    assert.ok(!seenReserve.has(entry.word), `Duplicate word inside reserve: ${entry.word}`);
-    seenReserve.add(entry.word);
-
-    for (const field of ['syllables', 'pronunciation', 'partOfSpeech', 'definition']) {
-      assert.equal(typeof entry[field], 'string');
-      assert.ok(entry[field].trim().length > 0, `Missing ${field} on ${entry.word}`);
-    }
-  }
-});
-
-test('extractEnglishSection isolates only the ==English== block', () => {
-  const wikitext = [
-    '==French==',
-    '===Pronunciation===',
-    '{{IPA|fr|/ʃɑ̃/}}',
-    '==English==',
-    '===Pronunciation===',
-    '{{IPA|en|/ˈlæn.tɚn/}}',
-    '{{hyphenation|en|lan|tern}}',
-    '==Spanish==',
-    '===Noun===',
-    '# something else'
-  ].join('\n');
-
-  const section = extractEnglishSection(wikitext);
-  assert.ok(section.includes('/ˈlæn.tɚn/'));
-  assert.ok(!section.includes('/ʃɑ̃/'));
-  assert.ok(!section.includes('something else'));
-});
-
-test('extractPronunciationAndSyllables parses IPA & hyphenation and rejects disallowed entries', () => {
-  const cleanSection = [
-    '===Pronunciation===',
-    '* {{a|en|GA}} {{IPA|en|/ˈkæn.dəl/}}',
-    '* {{hyphenation|en|can|dle||can|d|le}}',
-    '===Noun===',
-    '# A wax light.'
-  ].join('\n');
-
-  const parsed = extractPronunciationAndSyllables(cleanSection, 'candle');
-  assert.equal(parsed.rejected, false);
-  assert.equal(parsed.pronunciation, '/ˈkæn.dəl/');
-  assert.equal(parsed.syllables, 'can·dle');
-
-  const vulgarSection = '===Noun===\n# {{lb|en|vulgar|slang}} Something inappropriate.';
-  assert.equal(extractPronunciationAndSyllables(vulgarSection, 'badword').rejected, true);
-
-  const pluralSection = '===Noun===\n# {{plural of|en|candle}}';
-  assert.equal(extractPronunciationAndSyllables(pluralSection, 'candles').rejected, true);
-});
-
-test('pickDefinitionFromRestPayload cleans HTML and skips inflection or archaic definitions', () => {
-  const payload = {
-    en: [
-      {
-        partOfSpeech: 'Proper noun',
-        definitions: [{ definition: 'A city in a faraway land.' }]
-      },
-      {
-        partOfSpeech: 'Noun',
-        definitions: [
-          { definition: 'Plural of <a href="/wiki/prism">prism</a>.' },
-          { definition: '(obsolete) An outdated optical device.' },
-          { definition: 'A transparent optical element with flat, polished surfaces that refract light.' }
-        ]
-      }
-    ]
-  };
-
-  const picked = pickDefinitionFromRestPayload(payload);
-  assert.deepEqual(picked, {
-    partOfSpeech: 'noun',
-    definition: 'A transparent optical element with flat, polished surfaces that refract light.'
+  const songActiveSet = validateDataset(SONG_ACTIVE, {
+    expectedCount: 350,
+    wordPattern: /^[a-z]{4,10}$/,
+    label: 'song-words.json'
+  });
+  validateDataset(SONG_RESERVE, {
+    expectedCount: 3000,
+    wordPattern: /^[a-z]{4,10}$/,
+    label: 'song-words-reserve.json',
+    disjointFrom: songActiveSet
   });
 });
 
-test('parseRetryAfterMs handles numeric seconds and fallback', () => {
-  assert.equal(parseRetryAfterMs('3'), 3000);
-  assert.equal(parseRetryAfterMs('0'), 0);
-  assert.equal(parseRetryAfterMs(null), 5000);
+test('Shuffled queue rotates 10-25 words/day without repeating retired words until all 3,000 drain', () => {
+  let state = createInitialModeState('dictionary', DICT_ACTIVE, DICT_RESERVE, { now: 1_700_000_000_000 });
+  assert.equal(state.active.length, 350);
+  assert.equal(state.queue.length, 3000);
+  assert.equal(state.retired.length, 0);
+
+  const initialReserveWords = new Set(DICT_RESERVE.map((e) => e.word));
+  const seenAddedFromQueue = new Set();
+  let stepsBeforeRecycle = 0;
+
+  while (state.queue.length >= 25) {
+    const res = rotateModeStateOnce(state);
+    assert.ok(res.replacedCount >= 10 && res.replacedCount <= 25);
+    for (const w of res.addedWords) {
+      assert.ok(initialReserveWords.has(w), `Expected fresh reserve word, got ${w}`);
+      assert.ok(!seenAddedFromQueue.has(w), `Reserve word "${w}" repeated before queue drained`);
+      seenAddedFromQueue.add(w);
+    }
+    state = res.state;
+    stepsBeforeRecycle += 1;
+
+    // Total unique word conservation across active + queue + retired
+    const total = state.active.length + state.queue.length + state.retired.length;
+    assert.equal(total, 3350);
+    assert.equal(state.active.length, 350);
+  }
+
+  // At 10-25/day, draining 3,000 words takes at least 119 days (~4-6 months)
+  assert.ok(stepsBeforeRecycle >= 119, `Expected >= 119 days before recycle, got ${stepsBeforeRecycle}`);
+  assert.ok(seenAddedFromQueue.size > 2975);
+
+  // Next rotation recycles retired words cleanly when queue runs low
+  const recycled = rotateModeStateOnce(state);
+  assert.ok(recycled.replacedCount >= 10 && recycled.replacedCount <= 25);
+  assert.equal(recycled.state.active.length, 350);
+  assert.equal(
+    recycled.state.active.length + recycled.state.queue.length + recycled.state.retired.length,
+    3350
+  );
+
+  // Active deck must still contain 350 strictly unique words
+  assert.equal(new Set(recycled.state.active.map((e) => e.word)).size, 350);
 });
 
-test('fetchFreshWiktionaryWords filters candidates, sends compliant User-Agent, and backs off on 429', async () => {
-  const candidatePool = [
-    'albatross', 'banquet', 'caliber', 'dandelion', 'eclipse',
-    'falcon', 'garnet', 'harbor', 'icicle', 'jasmine',
-    'kestrel', 'labyrinth', 'BadCaps', 'two words', 'ab', 'vulgarity'
+test('applyDueRotations respects 24-hour window and caps multi-day catch-up', () => {
+  const start = 1_700_000_000_000;
+  const initial = createInitialModeState('songs', SONG_ACTIVE, SONG_RESERVE, { now: start });
+
+  // 23 hours later: no rotation yet
+  const tooEarly = applyDueRotations(initial, { now: start + ROTATION_INTERVAL_MS - 1000 });
+  assert.equal(tooEarly.rotated, false);
+  assert.equal(tooEarly.stepsApplied, 0);
+
+  // Exactly 24 hours later: 1 rotation step (10-25 words)
+  const oneDay = applyDueRotations(initial, { now: start + ROTATION_INTERVAL_MS });
+  assert.equal(oneDay.rotated, true);
+  assert.equal(oneDay.stepsApplied, 1);
+  assert.ok(oneDay.totalReplaced >= 10 && oneDay.totalReplaced <= 25);
+  assert.equal(oneDay.state.active.length, 350);
+
+  // 30 days later: capped at 7 catch-up steps so the queue isn't burned needlessly
+  const oneMonth = applyDueRotations(initial, { now: start + 30 * ROTATION_INTERVAL_MS });
+  assert.equal(oneMonth.rotated, true);
+  assert.equal(oneMonth.stepsApplied, 7);
+  assert.ok(oneMonth.totalReplaced >= 70 && oneMonth.totalReplaced <= 175);
+});
+
+test('applyPackUpgrade replaces reserve queue while keeping current active deck intact', () => {
+  const start = 1_700_000_000_000;
+  let state = createInitialModeState('dictionary', DICT_ACTIVE, DICT_RESERVE, {
+    now: start,
+    packVersion: '2026.12.v1'
+  });
+  state = rotateModeStateOnce(state).state;
+  const activeBefore = state.active.map((e) => e.word);
+
+  const newPack = [
+    // Include one overlap with active to verify deduplication
+    state.active[0],
+    { word: 'brandnewone', syllables: 'brand·new·one', pronunciation: '/test/', partOfSpeech: 'noun', definition: 'Test entry one.' },
+    { word: 'brandnewtwo', syllables: 'brand·new·two', pronunciation: '/test/', partOfSpeech: 'noun', definition: 'Test entry two.' }
   ];
 
-  let saw429Once = false;
-  const seenUserAgents = new Set();
-  const sleepCalls = [];
-
-  const mockFetch = async (url, options) => {
-    seenUserAgents.add(options.headers['User-Agent']);
-    const parsedUrl = new URL(url);
-
-    if (parsedUrl.pathname === '/w/api.php' && parsedUrl.searchParams.get('list') === 'categorymembers') {
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          query: {
-            categorymembers: candidatePool.map((title) => ({ title }))
-          }
-        })
-      };
-    }
-
-    if (parsedUrl.pathname === '/w/api.php' && parsedUrl.searchParams.get('prop') === 'revisions') {
-      const titles = parsedUrl.searchParams.get('titles').split('|');
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          query: {
-            pages: titles.map((title) => ({
-              title,
-              revisions: [
-                {
-                  slots: {
-                    main: {
-                      content: title === 'vulgarity'
-                        ? '==English==\n===Noun===\n# {{lb|en|vulgar}} Offensive term.'
-                        : `==English==\n===Pronunciation===\n{{IPA|en|/ˈ${title}/}}\n{{hyphenation|en|${title.slice(0, 3)}|${title.slice(3)}}}\n===Noun===\n# A clean English noun.`
-                    }
-                  }
-                }
-              ]
-            }))
-          }
-        })
-      };
-    }
-
-    if (parsedUrl.pathname.startsWith('/api/rest_v1/page/definition/')) {
-      const word = decodeURIComponent(parsedUrl.pathname.split('/').pop());
-      if (!saw429Once) {
-        saw429Once = true;
-        return {
-          ok: false,
-          status: 429,
-          headers: new Headers({ 'Retry-After': '2' }),
-          json: async () => ({})
-        };
-      }
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          en: [
-            {
-              partOfSpeech: 'Noun',
-              definitions: [{ definition: `A vivid English definition describing <i>${word}</i> clearly.` }]
-            }
-          ]
-        })
-      };
-    }
-
-    throw new Error(`Unexpected URL: ${url}`);
-  };
-
-  const result = await fetchFreshWiktionaryWords({
-    count: 10,
-    existingWords: new Set(['abacus', 'harbor']),
-    fetchImpl: mockFetch,
-    requestDelayMs: 50,
-    sleepImpl: async (ms) => { sleepCalls.push(ms); }
-  });
-
-  assert.equal(result.rateLimited, false);
-  assert.equal(result.words.length, 10);
-  assert.deepEqual(Array.from(seenUserAgents), [DEFAULT_USER_AGENT]);
-  assert.ok(sleepCalls.includes(2000), 'Expected Retry-After 2s backoff on 429');
-  assert.ok(sleepCalls.includes(50), 'Expected polite delay between requests');
-
-  for (const entry of result.words) {
-    assert.notEqual(entry.word, 'harbor', 'Must skip existing words');
-    assert.notEqual(entry.word, 'vulgarity', 'Must reject vulgar-labeled entries');
-    assert.match(entry.word, /^[a-z]{4,12}$/);
-    assert.ok(entry.pronunciation.startsWith('/'));
-    assert.ok(entry.syllables.includes('·'));
-    assert.equal(entry.partOfSpeech, 'noun');
-    assert.ok(!entry.definition.includes('<i>'));
-  }
+  const upgraded = applyPackUpgrade(state, newPack, { packVersion: '2027.03.v1' });
+  assert.equal(upgraded.packVersion, '2027.03.v1');
+  assert.deepEqual(upgraded.active.map((e) => e.word), activeBefore);
+  assert.equal(upgraded.retired.length, 0);
+  assert.equal(upgraded.queue.length, 2);
+  assert.ok(!upgraded.queue.some((e) => e.word === state.active[0].word));
 });
 
-test('createRotationManager rotates 10-25 words in both modes, updates cache, and handles overdue triggers', async () => {
-  const pools = {
-    dictionary: DICT_WORDS.map((e) => ({ ...e })),
-    songs: SONG_WORDS.map((e) => ({ ...e }))
+test('createOnDevicePoolStore persists state, rotates after 24h, upgrades packs, and avoids repeat picks', async () => {
+  const db = new Map();
+  const mockStorage = {
+    async get(key) { return db.get(key) || null; },
+    async set(key, value) { db.set(key, JSON.parse(JSON.stringify(value))); return true; }
   };
-  const songReserve = SONG_RESERVE.map((e) => ({ ...e }));
-  const cache = new Map([['abacus', { partOfSpeech: 'noun', definition: 'Cached.' }]]);
 
-  const fakeFresh = Array.from({ length: 30 }, (_, i) => `newword${String.fromCharCode(97 + (i % 26))}${i < 26 ? '' : 'x'}`);
+  const mockFiles = {
+    './data/wiktionary-words.json': DICT_ACTIVE,
+    './data/wiktionary-words-reserve.json': DICT_RESERVE,
+    './data/song-words.json': SONG_ACTIVE,
+    './data/song-words-reserve.json': SONG_RESERVE
+  };
 
   const mockFetch = async (url) => {
-    const parsedUrl = new URL(url);
-    if (parsedUrl.searchParams.get('list') === 'categorymembers') {
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          query: { categorymembers: fakeFresh.map((title) => ({ title })) }
-        })
-      };
-    }
-    if (parsedUrl.searchParams.get('prop') === 'revisions') {
-      const titles = parsedUrl.searchParams.get('titles').split('|');
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          query: {
-            pages: titles.map((title) => ({
-              title,
-              revisions: [{ slots: { main: { content: `==English==\n{{IPA|en|/ˈ${title}/}}` } } }]
-            }))
-          }
-        })
-      };
-    }
-    const word = decodeURIComponent(parsedUrl.pathname.split('/').pop());
-    return {
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      json: async () => ({
-        en: [{ partOfSpeech: 'noun', definitions: [{ definition: `A valid Wiktionary definition for ${word}.` }] }]
-      })
-    };
+    const payload = mockFiles[url];
+    if (!payload) return { ok: false, status: 404, json: async () => [] };
+    return { ok: true, status: 200, json: async () => payload };
   };
 
   let now = 1_700_000_000_000;
-  const manager = createRotationManager({
-    pools,
-    songReserve,
-    wiktionaryCache: cache,
-    intervalMs: 24 * 60 * 60 * 1000,
-    minWords: 10,
-    maxWords: 25,
+  const store1 = createOnDevicePoolStore({
     fetchImpl: mockFetch,
-    requestDelayMs: 0,
-    sleepImpl: async () => {},
+    storage: mockStorage,
     nowImpl: () => now,
-    logger: { log() {} }
+    packVersion: PACK_VERSION
   });
 
-  const initialDictWords = new Set(pools.dictionary.map((e) => e.word));
-  const initialSongWords = new Set(pools.songs.map((e) => e.word));
+  const firstPick = await store1.pickRandomWord('songs', '');
+  assert.equal(firstPick.mode, 'songs');
+  assert.equal(firstPick.source, 'on-device');
+  assert.ok(firstPick.url.includes(encodeURIComponent(firstPick.word)));
 
-  const outcome = await manager.rotateNow('test');
+  const secondPick = await store1.pickRandomWord('songs', firstPick.word);
+  assert.notEqual(secondPick.word, firstPick.word);
 
-  assert.equal(pools.dictionary.length, DICT_WORDS.length);
-  assert.equal(pools.songs.length, SONG_WORDS.length);
-  assert.equal(songReserve.length, SONG_RESERVE.length);
+  const initialStatus = await store1.getStatus('songs');
+  assert.equal(initialStatus.activeCount, 350);
+  assert.equal(initialStatus.reserveRemaining, 3000);
+  assert.equal(initialStatus.rotationCount, 0);
 
-  assert.ok(outcome.dictionary.replacedCount >= 10 && outcome.dictionary.replacedCount <= 25);
-  assert.ok(outcome.songs.replacedCount >= 10 && outcome.songs.replacedCount <= 25);
-
-  const afterDictWords = new Set(pools.dictionary.map((e) => e.word));
-  const afterSongWords = new Set(pools.songs.map((e) => e.word));
-  const afterReserveWords = new Set(songReserve.map((e) => e.word));
-
-  // Verify no duplicates and active/reserve remain disjoint
-  assert.equal(afterDictWords.size, DICT_WORDS.length);
-  assert.equal(afterSongWords.size, SONG_WORDS.length);
-  assert.equal(afterReserveWords.size, SONG_RESERVE.length);
-  for (const w of afterSongWords) {
-    assert.ok(!afterReserveWords.has(w), `Active song word ${w} leaked into reserve`);
-  }
-
-  // Verify words actually changed
-  let dictChanged = 0;
-  for (const w of afterDictWords) {
-    if (!initialDictWords.has(w)) dictChanged += 1;
-  }
-  let songsChanged = 0;
-  for (const w of afterSongWords) {
-    if (!initialSongWords.has(w)) songsChanged += 1;
-  }
-  assert.equal(dictChanged, outcome.dictionary.replacedCount);
-  assert.equal(songsChanged, outcome.songs.replacedCount);
-
-  // Verify fresh Wiktionary words were pre-cached
-  for (const added of outcome.dictionaryAdded) {
-    assert.ok(cache.has(added), `Expected rotated word ${added} to be pre-cached`);
-  }
-
-  // Verify overdue check does not fire before 24h, and fires after 24h
-  assert.equal(manager.maybeRotateIfDue(), false);
-  now += 24 * 60 * 60 * 1000;
-  assert.equal(manager.maybeRotateIfDue(), true);
-});
-
-test('createRotationManager rotates Lyric reserve even when offlineOnly=true', async () => {
-  const pools = {
-    dictionary: DICT_WORDS.map((e) => ({ ...e })),
-    songs: SONG_WORDS.map((e) => ({ ...e }))
-  };
-  const songReserve = SONG_RESERVE.map((e) => ({ ...e }));
-
-  let fetchCalled = false;
-  const manager = createRotationManager({
-    pools,
-    songReserve,
-    offlineOnly: true,
-    fetchImpl: async () => { fetchCalled = true; throw new Error('Should not call fetch'); },
-    logger: { log() {} }
+  // Simulate app reopening 25 hours later with a fresh store instance backed by the same storage
+  now += 25 * 60 * 60 * 1000;
+  const store2 = createOnDevicePoolStore({
+    fetchImpl: mockFetch,
+    storage: mockStorage,
+    nowImpl: () => now,
+    packVersion: PACK_VERSION
   });
 
-  const outcome = await manager.rotateNow('offline-test');
-  assert.equal(fetchCalled, false);
-  assert.equal(outcome.dictionary.replacedCount, 0);
-  assert.equal(outcome.dictionary.skippedReason, 'offline-only');
-  assert.ok(outcome.songs.replacedCount >= 10 && outcome.songs.replacedCount <= 25);
+  const afterStatus = await store2.getStatus('songs');
+  assert.equal(afterStatus.activeCount, 350);
+  assert.equal(afterStatus.rotationCount, 1);
+  assert.ok(afterStatus.reserveRemaining <= 2990 && afterStatus.reserveRemaining >= 2975);
+  assert.equal(afterStatus.retiredCount, 3000 - afterStatus.reserveRemaining);
+
+  // Graceful fallback when storage is unavailable
+  const noStorageStore = createOnDevicePoolStore({
+    fetchImpl: mockFetch,
+    storage: null,
+    nowImpl: () => now
+  });
+  const fallbackPick = await noStorageStore.pickRandomWord('dictionary', '');
+  assert.equal(fallbackPick.mode, 'dictionary');
+  assert.ok(fallbackPick.word.length >= 4);
 });
 
-test('HTTP server exposes rotation status on /api/health and serves /api/word cleanly', async () => {
-  process.env.OFFLINE_ONLY = '1';
+test('HTTP server serves rotation.js, reserve JSONs, and /api/health counts', async () => {
   const { server } = require('../server');
-
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
 
@@ -388,27 +233,20 @@ test('HTTP server exposes rotation status on /api/health and serves /api/word cl
     assert.equal(healthRes.status, 200);
     const health = await healthRes.json();
     assert.equal(health.status, 'ok');
-    assert.equal(health.wordCounts.dictionary, 350);
-    assert.equal(health.wordCounts.songs, 350);
-    assert.equal(health.rotation.enabled, true);
-    assert.equal(health.rotation.intervalHours, 24);
-    assert.equal(health.rotation.minWords, 10);
-    assert.equal(health.rotation.maxWords, 25);
-    assert.equal(health.rotation.songReserveCount, SONG_RESERVE.length);
+    assert.equal(health.architecture, 'on-device-shuffled-queue');
+    assert.deepEqual(health.wordCounts, { dictionary: 350, songs: 350 });
+    assert.deepEqual(health.reserveCounts, { dictionary: 3000, songs: 3000 });
 
-    const dictRes = await fetch(`http://127.0.0.1:${port}/api/word?mode=dictionary`);
+    const rotRes = await fetch(`http://127.0.0.1:${port}/rotation.js`);
+    assert.equal(rotRes.status, 200);
+
+    const dictRes = await fetch(`http://127.0.0.1:${port}/data/wiktionary-words-reserve.json`);
     assert.equal(dictRes.status, 200);
-    const dictWord = await dictRes.json();
-    assert.equal(dictWord.mode, 'dictionary');
-    assert.equal(typeof dictWord.word, 'string');
-    assert.ok(dictWord.word.length >= 4);
+    assert.equal((await dictRes.json()).length, 3000);
 
-    const songRes = await fetch(`http://127.0.0.1:${port}/api/word?mode=songs`);
+    const songRes = await fetch(`http://127.0.0.1:${port}/data/song-words-reserve.json`);
     assert.equal(songRes.status, 200);
-    const songWord = await songRes.json();
-    assert.equal(songWord.mode, 'songs');
-    assert.equal(typeof songWord.word, 'string');
-    assert.ok(songWord.word.length >= 4);
+    assert.equal((await songRes.json()).length, 3000);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
