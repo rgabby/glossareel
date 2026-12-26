@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Privacy Policy for GLOSSAREEL — no personal data collected, 100% offline on-device storage.">
+  <meta name="theme-color" content="#FFF8F6">
+  <title>Privacy Policy — GLOSSAREEL</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <style>
+    :root {
+      --bg-paper: #fff8f6;
+      --bg-paper-deep: #f2e6e1;
+      --ink-primary: #211918;
+      --ink-secondary: #5d524e;
+      --accent-crimson: #a8282e;
+      --rule-hairline: rgba(33, 25, 24, 0.12);
+      --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, Cambria, "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: calc(env(safe-area-inset-top, 0px) + 28px) 20px calc(env(safe-area-inset-bottom, 0px) + 48px);
+      background-color: var(--bg-paper);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      max-width: 680px;
+      margin: 0 auto;
+    }
+
+    header {
+      margin-bottom: 28px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--rule-hairline);
+    }
+
+    .rule {
+      width: 36px;
+      height: 3px;
+      border-radius: 2px;
+      background-color: var(--accent-crimson);
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 4vw, 2rem);
+      letter-spacing: 0.04em;
+    }
+
+    .updated {
+      margin: 6px 0 0;
+      color: var(--ink-secondary);
+      font-size: 0.9rem;
+    }
+
+    h2 {
+      margin: 26px 0 8px;
+      font-family: var(--font-serif);
+      font-size: 1.2rem;
+    }
+
+    p, li {
+      color: var(--ink-secondary);
+      margin: 0 0 12px;
+    }
+
+    ul {
+      padding-left: 20px;
+      margin: 0 0 14px;
+    }
+
+    a {
+      color: var(--accent-crimson);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+    }
+
+    footer {
+      margin-top: 36px;
+      padding-top: 16px;
+      border-top: 1px solid var(--rule-hairline);
+      font-size: 0.9rem;
+      color: var(--ink-secondary);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="rule" aria-hidden="true"></div>
+      <h1>Privacy Policy for GLOSSAREEL</h1>
+      <p class="updated">Last updated: December 26, 2026</p>
+    </header>
+
+    <section>
+      <h2>Overview</h2>
+      <p>
+        GLOSSAREEL (“the app”) is a random word and song-lyric slot-machine app designed to run
+        entirely on your device. We respect your privacy and do not collect, transmit, sell, or
+        share any personal information.
+      </p>
+    </section>
+
+    <section>
+      <h2>Data We Collect</h2>
+      <p>
+        <strong>We do not collect any personal data.</strong> The app does not require an account,
+        login, analytics SDK, or backend server.
+      </p>
+    </section>
+
+    <section>
+      <h2>On-Device Storage</h2>
+      <p>
+        To remember your preferences and rotate word pools offline, the app stores small amounts of
+        non-personal state locally on your device using browser/WebView storage (<code>localStorage</code>
+        and <code>IndexedDB</code>):
+      </p>
+      <ul>
+        <li>Your selected mode (<strong>Word</strong> or <strong>Lyric</strong>)</li>
+        <li>Your sound effects mute preference</li>
+        <li>Your local active word deck and 24-hour rotation queue</li>
+      </ul>
+      <p>
+        This data never leaves your device and can be removed at any time by clearing the app’s
+        storage or uninstalling the app.
+      </p>
+    </section>
+
+    <section>
+      <h2>Third-Party Links &amp; Resources</h2>
+      <ul>
+        <li>
+          <strong>Wiktionary:</strong> Each revealed word includes an optional external link to
+          <code>en.wiktionary.org</code>. Tapping that link opens your browser outside the app and
+          is subject to the Wikimedia Foundation’s privacy policy.
+        </li>
+        <li>
+          <strong>Google Fonts:</strong> On the web version (or when online), the app may request
+          the display font <em>Bungee</em> from Google Fonts. When offline, a bundled local font is
+          used instead.
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Children’s Privacy</h2>
+      <p>
+        Because GLOSSAREEL does not collect any personal information from anyone, it does not
+        knowingly collect personal information from children.
+      </p>
+    </section>
+
+    <section>
+      <h2>Changes to This Policy</h2>
+      <p>
+        If future versions of GLOSSAREEL introduce new features (such as optional advertising or
+        cloud sync), this privacy policy and the Google Play Data Safety form will be updated
+        before those changes are released.
+      </p>
+    </section>
+
+    <section>
+      <h2>Contact</h2>
+      <p>
+        If you have questions about this privacy policy, you can open an issue or reach out via
+        the project repository at
+        <a href="https://github.com/rgabby/glossareel" target="_blank" rel="noopener noreferrer">github.com/rgabby/glossareel</a>.
+      </p>
+    </section>
+
+    <footer>
+      <a href="./">← Back to GLOSSAREEL</a>
+    </footer>
+  </main>
+</body>
+</html>
