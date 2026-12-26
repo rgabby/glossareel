@@ -1,7 +1,8 @@
-const CACHE_NAME = 'glossareel-v15';
+const CACHE_NAME = 'glossareel-v16';
 const APP_SHELL = [
   '/',
   '/index.html',
+  '/privacy.html',
   '/styles.css',
   '/audio.js',
   '/rotation.js',
