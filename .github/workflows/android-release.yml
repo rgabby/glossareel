@@ -96,20 +96,22 @@ jobs:
             content = content.replace(/versionCode\s+\d+/, `versionCode ${process.env.VERSION_CODE}`);
             content = content.replace(/versionName\s+"[^"]*"/, `versionName "${process.env.VERSION_NAME}"`);
             if (process.env.SIGNED === "true" && !content.includes("signingConfigs {")) {
-              const signingBlock = `
-                signingConfigs {
-                    release {
-                        storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
-                        storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                        keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                        keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                    }
-                }`;
-              content = content.replace(/buildTypes\s*\{/, `${signingBlock}\n    buildTypes {`);
-              content = content.replace(
-                /(release\s*\{)/,
+              const updated = content.replace(
+                /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
                 `$1\n            signingConfig signingConfigs.release`
               );
+              if (updated === content) {
+                throw new Error("Could not find buildTypes.release block in android/app/build.gradle");
+              }
+              const signingBlock = `    signingConfigs {
+        release {
+            storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }`;
+              content = updated.replace(/(^\s*buildTypes\s*\{)/m, `${signingBlock}\n$1`);
             }
             fs.writeFileSync(gradlePath, content);
           '
