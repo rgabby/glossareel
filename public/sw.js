@@ -1,4 +1,4 @@
-const CACHE_NAME = 'glossareel-v16';
+const CACHE_NAME = 'glossareel-v17';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -14,9 +14,13 @@ const APP_SHELL = [
   '/data/song-words.json',
   '/data/song-words-reserve.json',
   '/icons/icon-192.png',
+  '/icons/icon-192-dark.png',
   '/icons/icon-512.png',
+  '/icons/icon-512-dark.png',
   '/icons/apple-touch-icon.png',
-  '/icons/favicon-32.png'
+  '/icons/apple-touch-icon-dark.png',
+  '/icons/favicon-32.png',
+  '/icons/favicon-32-dark.png'
 ];
 
 self.addEventListener('install', (event) => {
