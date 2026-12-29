@@ -1,5 +1,5 @@
 {
-  "appId": "com.glossareel.app",
+  "appId": "ca.glossareel.app",
   "appName": "GLOSSAREEL",
   "webDir": "public",
   "bundledWebRuntime": false,
