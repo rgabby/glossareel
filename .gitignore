@@ -4,4 +4,5 @@ node_modules/
 ios/
 android/
 .DS_Store
+.idea/
 *.log

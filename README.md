@@ -68,7 +68,7 @@ Includes `public/manifest.webmanifest`, `public/sw.js` offline caching, custom a
 `capacitor.config.json` is preconfigured with `webDir: "public"` so the bundled word pools work offline inside native shells with no backend hosting required:
 
 ```bash
-npm install @capacitor/core @capacitor/android @capacitor/ios
+npm install --no-save @capacitor/core @capacitor/android @capacitor/ios
 npm run cap:add:android
 npm run cap:add:ios
 npm run cap:sync
