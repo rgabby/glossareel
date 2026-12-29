@@ -10,8 +10,11 @@
   <meta name="apple-mobile-web-app-title" content="GLOSSAREEL">
   <title>GLOSSAREEL — Spin the reel. Meet your word.</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="32x32" id="favicon-link" href="./icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" media="(prefers-color-scheme: light)">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-dark.png" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&display=swap">
@@ -21,6 +24,8 @@
         document.documentElement.dataset.mode = 'songs';
         var meta = document.getElementById('theme-color-meta');
         if (meta) meta.setAttribute('content', '#050914');
+        var fav = document.getElementById('favicon-link');
+        if (fav) fav.setAttribute('href', './icons/favicon-32-dark.png');
       }
     } catch (e) {}
   </script>
