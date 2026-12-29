@@ -6,3 +6,4 @@ android/
 .DS_Store
 .idea/
 *.log
+public/ads.config.js
