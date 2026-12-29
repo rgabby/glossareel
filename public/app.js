@@ -271,6 +271,13 @@
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', currentMode === 'songs' ? '#050914' : '#FFF8F6');
     }
+    const faviconLink = document.getElementById('favicon-link');
+    if (faviconLink) {
+      faviconLink.setAttribute(
+        'href',
+        currentMode === 'songs' ? './icons/favicon-32-dark.png' : './icons/favicon-32.png'
+      );
+    }
 
     try {
       window.localStorage.setItem('glossareel:mode', currentMode);

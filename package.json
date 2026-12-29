@@ -1,6 +1,6 @@
 {
   "name": "glossareel",
-  "version": "1.0.0",
+  "version": "0.0.1-beta",
   "description": "GLOSSAREEL — Spin the reel. Meet your word. A web, Android, and iOS random word & song lyric slot-machine app.",
   "private": true,
   "scripts": {
