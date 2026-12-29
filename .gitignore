@@ -5,3 +5,4 @@ ios/
 android/
 .DS_Store
 *.log
+public/ads.config.js

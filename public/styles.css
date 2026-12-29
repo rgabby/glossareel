@@ -943,6 +943,19 @@ body {
   color: #6b91ae;
 }
 
+/* Native Capacitor AdMob banner reserves exact bottom height without showing placeholder chrome */
+:root[data-admob="active"] .ad-slot,
+:root[data-admob="active"][data-mode="songs"] .ad-slot {
+  min-height: calc(var(--admob-banner-height, 50px) + 4px);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-admob="active"] .ad-slot-label {
+  display: none;
+}
+
 /* ── Responsive Refinements ───────────────────────────────────────────────── */
 
 @media (max-width: 480px) {

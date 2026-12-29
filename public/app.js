@@ -471,6 +471,10 @@
   getLocalPool('dictionary').catch(() => {});
   getLocalPool('songs').catch(() => {});
 
+  if (window.GlossareelAds && typeof window.GlossareelAds.initAdMob === 'function') {
+    window.GlossareelAds.initAdMob().catch(() => {});
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       getLocalPool(currentMode).catch(() => {});
