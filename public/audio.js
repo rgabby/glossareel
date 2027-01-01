@@ -76,13 +76,24 @@
 
   /**
    * Synchronously unlocks/resumes Web Audio inside a user gesture handler
-   * (essential for iOS Safari, Android Chrome, and desktop autoplay rules).
+   * (essential for iOS Safari/WKWebView 'suspended' & 'interrupted' states,
+   * Android Chrome, and desktop autoplay rules).
    */
   function unlock() {
     const audioCtx = ensureContext();
     if (!audioCtx) return;
-    if (audioCtx.state === 'suspended') {
+    if (audioCtx.state !== 'running') {
       audioCtx.resume().catch(() => {});
+    }
+  }
+
+  /**
+   * Stops active loops and suspends Web Audio when the app moves to the background.
+   */
+  function suspend() {
+    stopDrumroll();
+    if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+      ctx.suspend().catch(() => {});
     }
   }
 
@@ -595,6 +606,7 @@
 
   window.GlossareelAudio = {
     unlock,
+    suspend,
     isMuted,
     setMuted,
     playSpinStart,

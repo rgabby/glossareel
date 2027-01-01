@@ -25,7 +25,11 @@
 
     body {
       margin: 0;
-      padding: calc(env(safe-area-inset-top, 0px) + 28px) 20px calc(env(safe-area-inset-bottom, 0px) + 48px);
+      padding:
+        calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 28px)
+        calc(var(--safe-area-inset-right, env(safe-area-inset-right, 0px)) + 20px)
+        calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 48px)
+        calc(var(--safe-area-inset-left, env(safe-area-inset-left, 0px)) + 20px);
       background-color: var(--bg-paper);
       color: var(--ink-primary);
       font-family: var(--font-sans);
@@ -36,6 +40,15 @@
     main {
       max-width: 680px;
       margin: 0 auto;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      margin-bottom: 12px;
+      font-weight: 600;
+      text-decoration: none;
     }
 
     header {
@@ -98,26 +111,52 @@
 </head>
 <body>
   <main>
+    <a href="./index.html" id="back-to-app" class="back-link" hidden>← Back to GLOSSAREEL</a>
     <header>
       <div class="rule" aria-hidden="true"></div>
       <h1>Privacy Policy for GLOSSAREEL</h1>
-      <p class="updated">Last updated: December 26, 2026</p>
+      <p class="updated">Last updated: December 31, 2026</p>
     </header>
 
     <section>
       <h2>Overview</h2>
       <p>
-        GLOSSAREEL (“the app”) is a random word and song-lyric slot-machine app designed to run
-        entirely on your device. We respect your privacy and do not collect, transmit, sell, or
-        share any personal information.
+        GLOSSAREEL (“the app”) is a random word and song-lyric slot-machine app whose core gameplay
+        and word decks run offline on your device. The app does not require an account, login, or
+        developer-operated backend server.
       </p>
     </section>
 
     <section>
-      <h2>Data We Collect</h2>
+      <h2>Data We Collect Directly</h2>
       <p>
-        <strong>We do not collect any personal data.</strong> The app does not require an account,
-        login, analytics SDK, or backend server.
+        <strong>The developer does not directly collect, store, sell, or share personal information.</strong>
+        GLOSSAREEL has no user accounts, no cloud sync, and no custom analytics server.
+      </p>
+    </section>
+
+    <section>
+      <h2>Advertising in Native Mobile Apps (Google AdMob)</h2>
+      <p>
+        The web/PWA version does not display third-party ads. The native Android and iOS apps may
+        display banner advertisements provided by <strong>Google AdMob</strong>. When advertising is
+        active in a native mobile build, Google and its advertising partners may automatically collect
+        and process limited device and ad-interaction data to serve, measure, and prevent fraud on ads,
+        including:
+      </p>
+      <ul>
+        <li>Advertising identifiers (Android Advertising ID or iOS IDFA, only with your permission)</li>
+        <li>IP address and coarse/approximate location derived from IP</li>
+        <li>Device information, app interactions with ads, and crash/performance diagnostics</li>
+      </ul>
+      <p>
+        On iOS, GLOSSAREEL requests your permission via Apple’s App Tracking Transparency (ATT) prompt
+        before accessing the Advertising Identifier (IDFA); you may decline or change this anytime in
+        iOS Settings. In the EEA, UK, and other applicable regions, Google’s User Messaging Platform
+        (UMP) requests your consent before serving ads, and you can update your choice anytime via
+        <strong>About → Manage Ad Privacy</strong> inside the app. For details on how Google handles
+        ad data, see
+        <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses information from sites or apps that use our services</a>.
       </p>
     </section>
 
@@ -144,13 +183,13 @@
       <ul>
         <li>
           <strong>Wiktionary:</strong> Each revealed word includes an optional external link to
-          <code>en.wiktionary.org</code>. Tapping that link opens your browser outside the app and
-          is subject to the Wikimedia Foundation’s privacy policy.
+          <code>en.wiktionary.org</code>. Tapping that link opens an in-app browser sheet or your
+          device browser and is subject to the Wikimedia Foundation’s privacy policy.
         </li>
         <li>
-          <strong>Google Fonts:</strong> On the web version (or when online), the app may request
-          the display font <em>Bungee</em> from Google Fonts. When offline, a bundled local font is
-          used instead.
+          <strong>Google Fonts (Web Only):</strong> On the web version when online, the page may
+          request the display font <em>Bungee</em> from Google Fonts. Native app builds use bundled
+          local fonts and do not request Google Fonts.
         </li>
       </ul>
     </section>
@@ -158,17 +197,18 @@
     <section>
       <h2>Children’s Privacy</h2>
       <p>
-        Because GLOSSAREEL does not collect any personal information from anyone, it does not
-        knowingly collect personal information from children.
+        GLOSSAREEL does not knowingly collect personal information from children. If you believe a
+        child has provided personal information through a third-party service linked from the app,
+        please contact us using the link below.
       </p>
     </section>
 
     <section>
       <h2>Changes to This Policy</h2>
       <p>
-        If future versions of GLOSSAREEL introduce new features (such as optional advertising or
-        cloud sync), this privacy policy and the Google Play Data Safety form will be updated
-        before those changes are released.
+        If future versions of GLOSSAREEL change how data or advertising is handled, this privacy
+        policy, Apple App Privacy disclosures, and the Google Play Data Safety form will be updated
+        before release.
       </p>
     </section>
 
@@ -185,5 +225,25 @@
       <a href="https://github.com/rgabby/glossareel" target="_blank" rel="noopener noreferrer">← GLOSSAREEL on GitHub</a>
     </footer>
   </main>
+  <script>
+    (function () {
+      var backLink = document.getElementById('back-to-app');
+      if (!backLink) return;
+      var isNative = Boolean(
+        window.Capacitor &&
+        typeof window.Capacitor.isNativePlatform === 'function' &&
+        window.Capacitor.isNativePlatform()
+      );
+      if (isNative || (document.referrer && document.referrer.indexOf(window.location.origin) === 0)) {
+        backLink.hidden = false;
+        backLink.addEventListener('click', function (event) {
+          if (window.history.length > 1) {
+            event.preventDefault();
+            window.history.back();
+          }
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
