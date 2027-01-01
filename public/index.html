@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="GLOSSAREEL — Spin the reel. Meet your word. Randomly pick a Wiktionary word or English song lyric with a mechanical slot-machine reveal.">
-  <meta name="theme-color" id="theme-color-meta" content="#FFF8F6">
+  <meta name="theme-color" id="theme-color-meta" content="#F3F2EE">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -25,16 +25,11 @@
       );
       if (isNativeCap) {
         document.documentElement.dataset.platform = 'native';
-      } else {
-        var fontLink = document.createElement('link');
-        fontLink.rel = 'stylesheet';
-        fontLink.href = 'https://fonts.googleapis.com/css2?family=Bungee&display=swap';
-        document.head.appendChild(fontLink);
       }
       if (localStorage.getItem('glossareel:mode') === 'songs') {
         document.documentElement.dataset.mode = 'songs';
         var meta = document.getElementById('theme-color-meta');
-        if (meta) meta.setAttribute('content', '#050914');
+        if (meta) meta.setAttribute('content', '#090C12');
         var fav = document.getElementById('favicon-link');
         if (fav) fav.setAttribute('href', './icons/favicon-32-dark.png');
       }
@@ -62,7 +57,6 @@
           </button>
         </div>
         <div class="masthead-brand">
-          <div class="masthead-rule" aria-hidden="true"></div>
           <h1 class="masthead-title">GLOSSAREEL</h1>
           <p class="masthead-tagline" id="masthead-tagline">Spin the reel. Meet your word.</p>
         </div>
@@ -119,14 +113,13 @@
           <div class="reel-stage" id="reel-stage" role="region" aria-label="Rolling letters" style="--reel-count: 4;"></div>
         </div>
         <div class="status-bar" aria-live="polite">
-          <span class="status-text" id="status-text">Discover · Press SPIN to draw a word</span>
+          <span class="status-text" id="status-text">Press Spin to draw a word</span>
         </div>
       </div>
 
       <article class="entry-panel" id="entry-panel" data-visible="false" aria-live="polite">
         <div class="entry-header">
           <span class="entry-syllables" id="entry-syllables"></span>
-          <span class="entry-dot" aria-hidden="true">·</span>
           <em class="entry-pos" id="entry-pos"></em>
         </div>
         <p class="entry-pronunciation" id="entry-pronunciation"></p>
