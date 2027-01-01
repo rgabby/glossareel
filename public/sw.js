@@ -1,4 +1,4 @@
-const CACHE_NAME = 'glossareel-v19';
+const CACHE_NAME = 'glossareel-v20';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -9,7 +9,7 @@ const APP_SHELL = [
   '/ads.js',
   '/app.js',
   '/manifest.webmanifest',
-  '/fonts/Roboto-Black.ttf',
+  '/fonts/Saira-SemiBold.woff2',
   '/data/wiktionary-words.json',
   '/data/wiktionary-words-reserve.json',
   '/data/song-words.json',

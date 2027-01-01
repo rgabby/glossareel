@@ -10,9 +10,9 @@
       id: 'dictionary',
       tagline: 'Spin the reel. Meet your word.',
       idleWord: 'SPIN',
-      idleStatus: 'Discover · Press SPIN to draw a word',
-      rollingStatus: 'Spinning the reel…',
-      revealedStatus: 'Press SPIN to draw again',
+      idleStatus: 'Press Spin to draw a word',
+      rollingStatus: 'Spinning…',
+      revealedStatus: 'Press Spin to draw again',
       buttonLabel: 'Spin the reel for a random Wiktionary word',
       dataFile: './data/wiktionary-words.json'
     },
@@ -20,8 +20,8 @@
       id: 'songs',
       tagline: 'Spin the reel. Find the melody.',
       idleWord: 'SING',
-      idleStatus: 'Rock & Roll · Press SPIN to draw a lyric',
-      rollingStatus: 'Spinning the lyric reel…',
+      idleStatus: 'Press Spin to draw a lyric',
+      rollingStatus: 'Spinning…',
       revealedStatus: 'Sing a lyric with this word',
       buttonLabel: 'Spin the reel for a random English song lyric word',
       dataFile: './data/song-words.json'
@@ -95,7 +95,7 @@
       cap.getPlatform() === 'android' &&
       typeof statusBar.setBackgroundColor === 'function'
     ) {
-      statusBar.setBackgroundColor({ color: isDark ? '#050914' : '#FFF8F6' }).catch(() => {});
+      statusBar.setBackgroundColor({ color: isDark ? '#090C12' : '#F3F2EE' }).catch(() => {});
     }
   }
 
@@ -331,7 +331,7 @@
     document.documentElement.dataset.mode = currentMode;
     const themeColorMeta = document.getElementById('theme-color-meta');
     if (themeColorMeta) {
-      themeColorMeta.setAttribute('content', currentMode === 'songs' ? '#050914' : '#FFF8F6');
+      themeColorMeta.setAttribute('content', currentMode === 'songs' ? '#090C12' : '#F3F2EE');
     }
     const faviconLink = document.getElementById('favicon-link');
     if (faviconLink) {
@@ -364,6 +364,8 @@
       statusText.textContent = cfg.idleStatus;
       createReels(cfg.idleWord.length, cfg.idleWord.split(''), true);
       reelStage.setAttribute('aria-label', 'Ready to spin');
+    } else if (currentEntry) {
+      statusText.textContent = cfg.revealedStatus;
     }
 
     // Prewarm the selected pool for instant offline/mobile access
@@ -672,7 +674,7 @@
     input.addEventListener('change', () => {
       if (isSpinning) return;
       if (input.checked) {
-        applyMode(input.value, true);
+        applyMode(input.value, !currentEntry);
       }
     });
   });
