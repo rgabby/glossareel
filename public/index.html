@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="GLOSSAREEL — Spin the reel. Meet your word. Randomly pick a Wiktionary word or English song lyric with a mechanical slot-machine reveal.">
   <meta name="theme-color" id="theme-color-meta" content="#FFF8F6">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="GLOSSAREEL">
@@ -15,11 +16,21 @@
   <link rel="icon" type="image/png" sizes="32x32" id="favicon-link" href="./icons/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" media="(prefers-color-scheme: light)">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-dark.png" media="(prefers-color-scheme: dark)">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&display=swap">
   <script>
     try {
+      var isNativeCap = Boolean(
+        window.Capacitor &&
+        typeof window.Capacitor.isNativePlatform === 'function' &&
+        window.Capacitor.isNativePlatform()
+      );
+      if (isNativeCap) {
+        document.documentElement.dataset.platform = 'native';
+      } else {
+        var fontLink = document.createElement('link');
+        fontLink.rel = 'stylesheet';
+        fontLink.href = 'https://fonts.googleapis.com/css2?family=Bungee&display=swap';
+        document.head.appendChild(fontLink);
+      }
       if (localStorage.getItem('glossareel:mode') === 'songs') {
         document.documentElement.dataset.mode = 'songs';
         var meta = document.getElementById('theme-color-meta');
@@ -35,7 +46,21 @@
   <main class="app-shell" id="app-shell">
     <header class="masthead" aria-label="GLOSSAREEL">
       <div class="masthead-top">
-        <div class="masthead-spacer" aria-hidden="true"></div>
+        <div class="masthead-actions masthead-actions-left">
+          <button
+            type="button"
+            id="info-btn"
+            class="icon-circle-btn"
+            aria-label="About GLOSSAREEL, privacy, and attribution"
+            title="About & Privacy"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 11V16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <circle cx="12" cy="8" r="1" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
         <div class="masthead-brand">
           <div class="masthead-rule" aria-hidden="true"></div>
           <h1 class="masthead-title">GLOSSAREEL</h1>
@@ -106,18 +131,34 @@
         </div>
         <p class="entry-pronunciation" id="entry-pronunciation"></p>
         <p class="entry-definition" id="entry-definition"></p>
-        <a
-          class="entry-link"
-          id="entry-link"
-          href="https://en.wiktionary.org/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>Full entry on Wiktionary</span>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M5 11L11 5M11 5H6.5M11 5V9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </a>
+        <div class="entry-actions">
+          <a
+            class="entry-link"
+            id="entry-link"
+            href="https://en.wiktionary.org/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Full entry on Wiktionary</span>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M5 11L11 5M11 5H6.5M11 5V9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+          <button
+            type="button"
+            class="entry-share-btn"
+            id="share-btn"
+            hidden
+            aria-label="Share this word"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 12V20C4 20.5523 4.44772 21 5 21H19C19.5523 21 20 20.5523 20 20V12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M16 6L12 2L8 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 2V15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span>Share</span>
+          </button>
+        </div>
       </article>
     </section>
 
@@ -149,13 +190,43 @@
         id="ad-slot"
         class="ad-slot"
         aria-label="Advertisement"
+        aria-hidden="true"
         data-ad-format="banner"
         data-ad-size="320x50"
-      >
-        <span class="ad-slot-label">Ad Space</span>
-      </aside>
+      ></aside>
     </footer>
   </main>
+
+  <dialog id="info-dialog" class="info-dialog" aria-labelledby="info-dialog-title">
+    <div class="info-dialog-card">
+      <header class="info-dialog-header">
+        <h2 id="info-dialog-title">About GLOSSAREEL</h2>
+        <button type="button" id="info-close-btn" class="info-close-btn" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M18 6L6 18M6 6L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </header>
+      <div class="info-dialog-body">
+        <p>
+          GLOSSAREEL runs offline using on-device word decks that rotate daily from a bundled local reserve.
+        </p>
+        <h3>Attribution</h3>
+        <p>
+          Dictionary definitions are adapted from
+          <a href="https://github.com/globalwordnet/english-wordnet" target="_blank" rel="noopener noreferrer" data-external-link="true">Open English WordNet</a>
+          (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" data-external-link="true">CC BY 4.0</a>),
+          with IPA pronunciations derived from the CMU Pronouncing Dictionary, syllable breaks from the Moby Hyphenation List, and full entries linked to Wiktionary.
+        </p>
+        <div class="info-dialog-links">
+          <a href="./privacy.html" id="privacy-policy-link" class="info-action-link">Privacy Policy</a>
+          <button type="button" id="privacy-options-btn" class="info-action-btn" hidden>
+            Manage Ad Privacy
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <script src="./audio.js" defer></script>
   <script src="./rotation.js" defer></script>

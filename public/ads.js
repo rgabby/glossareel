@@ -70,24 +70,47 @@
 
   function setBannerReservedHeight(doc, heightPx, active) {
     if (!doc || !doc.documentElement) return;
+    const adSlot = typeof doc.getElementById === 'function' ? doc.getElementById('ad-slot') : null;
     if (active) {
       doc.documentElement.dataset.admob = 'active';
       const numeric = Number(heightPx);
       if (Number.isFinite(numeric) && numeric > 0) {
         doc.documentElement.style.setProperty('--admob-banner-height', `${Math.ceil(numeric)}px`);
       }
+      if (adSlot) {
+        adSlot.setAttribute('aria-hidden', 'false');
+      }
     } else {
       delete doc.documentElement.dataset.admob;
       doc.documentElement.style.removeProperty('--admob-banner-height');
+      if (adSlot) {
+        adSlot.setAttribute('aria-hidden', 'true');
+      }
     }
   }
 
-  async function requestIosTrackingIfNeeded(admob, platform) {
+  function waitForDocumentVisible(doc) {
+    if (!doc || doc.visibilityState !== 'hidden' || typeof doc.addEventListener !== 'function') {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      function onVisChange() {
+        if (doc.visibilityState === 'visible') {
+          doc.removeEventListener('visibilitychange', onVisChange);
+          resolve();
+        }
+      }
+      doc.addEventListener('visibilitychange', onVisChange);
+    });
+  }
+
+  async function requestIosTrackingIfNeeded(admob, platform, doc) {
     if (platform !== 'ios') return;
     if (typeof admob.trackingAuthorizationStatus !== 'function') return;
     if (typeof admob.requestTrackingAuthorization !== 'function') return;
 
     try {
+      await waitForDocumentVisible(doc);
       const tracking = await admob.trackingAuthorizationStatus();
       if (tracking && tracking.status === 'notDetermined') {
         await admob.requestTrackingAuthorization();
@@ -99,7 +122,7 @@
 
   async function requestConsentIfAvailable(admob, isTesting) {
     if (typeof admob.requestConsentInfo !== 'function') {
-      return { canRequestAds: true };
+      return { canRequestAds: true, privacyOptionsRequired: false };
     }
 
     try {
@@ -117,10 +140,14 @@
         !consentInfo || typeof consentInfo.canRequestAds !== 'boolean'
           ? true
           : consentInfo.canRequestAds;
-      return { canRequestAds };
+      const privacyOptionsRequired = Boolean(
+        consentInfo && consentInfo.privacyOptionsRequirementStatus === 'REQUIRED'
+      );
+      return { canRequestAds, privacyOptionsRequired };
     } catch {
-      // Fallback to allowing non-blocking initialization if UMP fails offline.
-      return { canRequestAds: true };
+      // Fail closed when consent status cannot be verified (e.g. offline or UMP error)
+      // to remain compliant with GDPR / Google EU User Consent Policy.
+      return { canRequestAds: false, privacyOptionsRequired: false };
     }
   }
 
@@ -137,6 +164,10 @@
   }
 
   let activeBannerShown = false;
+  let listenersAttached = false;
+  let measuredBannerHeight = 0;
+  let privacyOptionsRequiredState = false;
+  let activeAdMobPlugin = null;
 
   /**
    * Initializes Google AdMob and displays a bottom banner when running inside
@@ -164,37 +195,59 @@
       return { status: 'skipped', reason: 'plugin-missing' };
     }
 
+    activeAdMobPlugin = admob;
+
     if (activeBannerShown) {
-      return { status: 'active', platform, adId };
+      return {
+        status: 'active',
+        platform,
+        adId,
+        privacyOptionsRequired: privacyOptionsRequiredState
+      };
     }
 
     try {
-      await requestIosTrackingIfNeeded(admob, platform);
+      // 1. Run UMP consent first (required before ads/tracking in EEA/UK).
+      const { canRequestAds, privacyOptionsRequired } = await requestConsentIfAvailable(
+        admob,
+        Boolean(config.isTesting)
+      );
+      privacyOptionsRequiredState = privacyOptionsRequired;
 
+      if (!canRequestAds) {
+        setBannerReservedHeight(doc, 0, false);
+        return {
+          status: 'skipped',
+          reason: 'consent-denied',
+          privacyOptionsRequired
+        };
+      }
+
+      // 2. Request iOS App Tracking Transparency only while the app is active.
+      await requestIosTrackingIfNeeded(admob, platform, doc);
+
+      // 3. Initialize Mobile Ads SDK after consent & ATT.
       if (typeof admob.initialize === 'function') {
         await admob.initialize({
           initializeForTesting: Boolean(config.isTesting)
         });
       }
 
-      const { canRequestAds } = await requestConsentIfAvailable(admob, Boolean(config.isTesting));
-      if (!canRequestAds) {
-        setBannerReservedHeight(doc, 0, false);
-        return { status: 'skipped', reason: 'consent-denied' };
-      }
-
-      if (typeof admob.addListener === 'function') {
+      if (!listenersAttached && typeof admob.addListener === 'function') {
+        listenersAttached = true;
         admob.addListener('bannerAdSizeChanged', (size) => {
           const height = size && Number(size.height);
           if (Number.isFinite(height) && height > 0) {
-            setBannerReservedHeight(doc, height, true);
+            measuredBannerHeight = Math.ceil(height);
+            setBannerReservedHeight(doc, measuredBannerHeight, true);
           }
         });
         admob.addListener('bannerAdLoaded', () => {
-          setBannerReservedHeight(doc, 50, true);
+          setBannerReservedHeight(doc, measuredBannerHeight || 50, true);
         });
         admob.addListener('bannerAdFailedToLoad', () => {
           activeBannerShown = false;
+          measuredBannerHeight = 0;
           setBannerReservedHeight(doc, 0, false);
         });
       }
@@ -208,11 +261,36 @@
       });
 
       activeBannerShown = true;
-      setBannerReservedHeight(doc, 50, true);
-      return { status: 'active', platform, adId };
+      setBannerReservedHeight(doc, measuredBannerHeight || 50, true);
+      return {
+        status: 'active',
+        platform,
+        adId,
+        privacyOptionsRequired
+      };
     } catch (err) {
       activeBannerShown = false;
+      measuredBannerHeight = 0;
       setBannerReservedHeight(doc, 0, false);
+      return { status: 'error', error: err };
+    }
+  }
+
+  function isPrivacyOptionsRequired() {
+    return privacyOptionsRequiredState;
+  }
+
+  async function showPrivacyOptions(options = {}) {
+    const win = options.window || (typeof window !== 'undefined' ? window : null);
+    const capacitor = options.capacitor || getCapacitor(win);
+    const admob = options.admob || activeAdMobPlugin || getAdMobPlugin(capacitor);
+    if (!admob || typeof admob.showPrivacyOptionsForm !== 'function') {
+      return { status: 'unavailable' };
+    }
+    try {
+      await admob.showPrivacyOptionsForm();
+      return { status: 'shown' };
+    } catch (err) {
       return { status: 'error', error: err };
     }
   }
@@ -222,12 +300,18 @@
    */
   function resetStateForTest() {
     activeBannerShown = false;
+    listenersAttached = false;
+    measuredBannerHeight = 0;
+    privacyOptionsRequiredState = false;
+    activeAdMobPlugin = null;
   }
 
   return {
     ADMOB_CONFIG,
     getBannerAdId,
     isNativeCapacitor,
+    isPrivacyOptionsRequired,
+    showPrivacyOptions,
     initAdMob,
     resetStateForTest
   };

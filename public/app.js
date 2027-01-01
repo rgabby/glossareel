@@ -46,6 +46,11 @@
   const entryLink = document.getElementById('entry-link');
   const spinButton = document.getElementById('spin-btn');
   const spinLabel = document.getElementById('spin-label');
+  const shareButton = document.getElementById('share-btn');
+  const infoButton = document.getElementById('info-btn');
+  const infoDialog = document.getElementById('info-dialog');
+  const infoCloseButton = document.getElementById('info-close-btn');
+  const privacyOptionsButton = document.getElementById('privacy-options-btn');
 
   const rotationStore = window.GlossareelRotation
     ? window.GlossareelRotation.createOnDevicePoolStore()
@@ -53,8 +58,58 @@
   const localPoolPromises = {};
   let currentMode = 'dictionary';
   let lastWordByMode = { dictionary: '', songs: '' };
+  let currentEntry = null;
+  let pendingSpinEntry = null;
+  let pendingReelConfigs = null;
   let isSpinning = false;
   let activeFrameId = null;
+
+  function getCapacitor() {
+    return typeof window !== 'undefined' && window.Capacitor ? window.Capacitor : null;
+  }
+
+  function isNativeCapacitor() {
+    const cap = getCapacitor();
+    return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+  }
+
+  function getCapacitorPlugin(name) {
+    const cap = getCapacitor();
+    return cap && cap.Plugins && cap.Plugins[name] ? cap.Plugins[name] : null;
+  }
+
+  function syncNativeStatusBar(modeId) {
+    if (!isNativeCapacitor()) return;
+    const statusBar = getCapacitorPlugin('StatusBar');
+    if (!statusBar) return;
+
+    const isDark = modeId === 'songs';
+    if (typeof statusBar.setStyle === 'function') {
+      // Capacitor StatusBar: 'DARK' = light text for dark backgrounds; 'LIGHT' = dark text for light backgrounds
+      statusBar.setStyle({ style: isDark ? 'DARK' : 'LIGHT' }).catch(() => {});
+    }
+    const cap = getCapacitor();
+    if (
+      cap &&
+      typeof cap.getPlatform === 'function' &&
+      cap.getPlatform() === 'android' &&
+      typeof statusBar.setBackgroundColor === 'function'
+    ) {
+      statusBar.setBackgroundColor({ color: isDark ? '#050914' : '#FFF8F6' }).catch(() => {});
+    }
+  }
+
+  function openExternalUrl(url) {
+    if (!url) return false;
+    if (isNativeCapacitor()) {
+      const browser = getCapacitorPlugin('Browser');
+      if (browser && typeof browser.open === 'function') {
+        browser.open({ url }).catch(() => {});
+        return true;
+      }
+    }
+    return false;
+  }
 
   try {
     const savedMode = window.localStorage.getItem('glossareel:mode');
@@ -252,7 +307,14 @@
     return stepped;
   }
 
-  function triggerHaptic(durationMs) {
+  function triggerHaptic(durationMs, impactStyle) {
+    if (isNativeCapacitor()) {
+      const haptics = getCapacitorPlugin('Haptics');
+      if (haptics && typeof haptics.impact === 'function') {
+        haptics.impact({ style: impactStyle || 'LIGHT' }).catch(() => {});
+        return;
+      }
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(durationMs);
@@ -278,6 +340,7 @@
         currentMode === 'songs' ? './icons/favicon-32-dark.png' : './icons/favicon-32.png'
       );
     }
+    syncNativeStatusBar(currentMode);
 
     try {
       window.localStorage.setItem('glossareel:mode', currentMode);
@@ -295,6 +358,7 @@
     spinButton.setAttribute('aria-label', cfg.buttonLabel);
 
     if (resetStage) {
+      currentEntry = null;
       slotChassis.dataset.state = 'idle';
       entryPanel.dataset.visible = 'false';
       statusText.textContent = cfg.idleStatus;
@@ -332,7 +396,7 @@
     slotChassis.dataset.state = 'rolling';
     entryPanel.dataset.visible = 'false';
     statusText.textContent = modeCfg.rollingStatus;
-    triggerHaptic(18);
+    triggerHaptic(18, 'LIGHT');
 
     let entry;
     try {
@@ -340,6 +404,8 @@
     } catch {
       if (audio) audio.stopDrumroll();
       isSpinning = false;
+      pendingSpinEntry = null;
+      pendingReelConfigs = null;
       spinButton.disabled = false;
       modeSwitcher.disabled = false;
       spinButton.classList.remove('is-spinning');
@@ -374,6 +440,9 @@
         prevPos: 0
       };
     });
+
+    pendingSpinEntry = entry;
+    pendingReelConfigs = reelConfigs;
 
     const startTime = performance.now();
     let lastFrameTime = startTime;
@@ -412,22 +481,28 @@
         return;
       }
 
-      // Lock all reels onto their final target letters simultaneously
-      for (let i = 0; i < reelConfigs.length; i += 1) {
-        const cfg = reelConfigs[i];
-        cfg.reel.locked = true;
-        renderReelAt(cfg.reel, cfg.seq, cfg.totalSteps, 0);
-        cfg.reel.el.classList.add('is-locked');
-      }
-
-      finishSpin(entry);
+      lockReels(reelConfigs);
+      finishSpin(entry, false);
     }
 
     activeFrameId = requestAnimationFrame(tick);
   }
 
-  function finishSpin(entry) {
+  function lockReels(reelConfigs) {
+    if (!reelConfigs) return;
+    for (let i = 0; i < reelConfigs.length; i += 1) {
+      const cfg = reelConfigs[i];
+      cfg.reel.locked = true;
+      renderReelAt(cfg.reel, cfg.seq, cfg.totalSteps, 0);
+      cfg.reel.el.classList.add('is-locked');
+    }
+  }
+
+  function finishSpin(entry, silent) {
     activeFrameId = null;
+    pendingSpinEntry = null;
+    pendingReelConfigs = null;
+    currentEntry = entry;
     lastWordByMode[currentMode] = entry.word;
     isSpinning = false;
 
@@ -450,10 +525,103 @@
     entryPanel.dataset.visible = 'true';
     reelStage.setAttribute('aria-label', `Revealed word: ${entry.word}`);
 
-    triggerHaptic(24);
-    if (audio) {
-      audio.playRevealFlourish(currentMode);
+    if (!silent) {
+      triggerHaptic(24, 'MEDIUM');
+      if (audio) {
+        audio.playRevealFlourish(currentMode);
+      }
     }
+  }
+
+  function handleAppBackground() {
+    if (audio) {
+      if (typeof audio.suspend === 'function') {
+        audio.suspend();
+      } else {
+        audio.stopDrumroll();
+      }
+    }
+    if (activeFrameId !== null) {
+      cancelAnimationFrame(activeFrameId);
+      activeFrameId = null;
+      if (pendingSpinEntry && pendingReelConfigs) {
+        lockReels(pendingReelConfigs);
+        finishSpin(pendingSpinEntry, true);
+      }
+    }
+  }
+
+  function canShare() {
+    const sharePlugin = getCapacitorPlugin('Share');
+    return Boolean(
+      (isNativeCapacitor() && sharePlugin && typeof sharePlugin.share === 'function') ||
+      (typeof navigator !== 'undefined' && typeof navigator.share === 'function')
+    );
+  }
+
+  async function handleShare() {
+    if (!currentEntry) return;
+    const shareTitle = `GLOSSAREEL — ${currentEntry.word}`;
+    const shareText = currentMode === 'songs'
+      ? `Sing a lyric with "${currentEntry.word}" — ${currentEntry.definition || ''}`.trim()
+      : `${currentEntry.syllables || currentEntry.word} (${currentEntry.partOfSpeech || ''}): ${currentEntry.definition || ''}`.trim();
+    const shareUrl = currentEntry.url || `https://en.wiktionary.org/wiki/${encodeURIComponent(currentEntry.word)}#English`;
+
+    if (isNativeCapacitor()) {
+      const sharePlugin = getCapacitorPlugin('Share');
+      if (sharePlugin && typeof sharePlugin.share === 'function') {
+        try {
+          await sharePlugin.share({
+            title: shareTitle,
+            text: shareText,
+            url: shareUrl,
+            dialogTitle: 'Share word'
+          });
+        } catch {
+          // User cancelled share sheet
+        }
+        return;
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+      } catch {
+        // User cancelled share sheet
+      }
+    }
+  }
+
+  function openInfoDialog() {
+    if (!infoDialog) return;
+    syncPrivacyOptionsButton();
+    if (typeof infoDialog.showModal === 'function') {
+      if (!infoDialog.open) {
+        infoDialog.showModal();
+      }
+    } else {
+      infoDialog.setAttribute('open', '');
+    }
+  }
+
+  function closeInfoDialog() {
+    if (!infoDialog) return;
+    if (typeof infoDialog.close === 'function' && infoDialog.open) {
+      infoDialog.close();
+    } else {
+      infoDialog.removeAttribute('open');
+    }
+  }
+
+  function syncPrivacyOptionsButton() {
+    if (!privacyOptionsButton) return;
+    const required = Boolean(
+      window.GlossareelAds &&
+      typeof window.GlossareelAds.isPrivacyOptionsRequired === 'function' &&
+      window.GlossareelAds.isPrivacyOptionsRequired()
+    );
+    privacyOptionsButton.hidden = !required;
   }
 
   // Initialize UI state
@@ -464,6 +632,41 @@
       audio.setMuted(!soundToggle.checked);
     });
   }
+
+  if (shareButton && canShare()) {
+    shareButton.hidden = false;
+    shareButton.addEventListener('click', handleShare);
+  }
+
+  if (infoButton && infoDialog) {
+    infoButton.addEventListener('click', openInfoDialog);
+    if (infoCloseButton) {
+      infoCloseButton.addEventListener('click', closeInfoDialog);
+    }
+    infoDialog.addEventListener('click', (event) => {
+      if (event.target === infoDialog) {
+        closeInfoDialog();
+      }
+    });
+  }
+
+  if (privacyOptionsButton) {
+    privacyOptionsButton.addEventListener('click', () => {
+      if (window.GlossareelAds && typeof window.GlossareelAds.showPrivacyOptions === 'function') {
+        window.GlossareelAds.showPrivacyOptions().catch(() => {});
+      }
+    });
+  }
+
+  // Open external links in SFSafariViewController / Chrome Custom Tabs on native Capacitor
+  document.addEventListener('click', (event) => {
+    const anchor = event.target && event.target.closest
+      ? event.target.closest('#entry-link, a[data-external-link="true"]')
+      : null;
+    if (anchor && anchor.href && openExternalUrl(anchor.href)) {
+      event.preventDefault();
+    }
+  });
 
   modeInputs.forEach((input) => {
     input.addEventListener('change', () => {
@@ -478,33 +681,90 @@
   getLocalPool('dictionary').catch(() => {});
   getLocalPool('songs').catch(() => {});
 
-  if (window.GlossareelAds && typeof window.GlossareelAds.initAdMob === 'function') {
-    window.GlossareelAds.initAdMob().catch(() => {});
+  // Defer AdMob / ATT initialization until the document is loaded and active (required on iOS 15+)
+  function scheduleAdMobInit() {
+    if (!window.GlossareelAds || typeof window.GlossareelAds.initAdMob !== 'function') {
+      return;
+    }
+    window.setTimeout(() => {
+      window.GlossareelAds.initAdMob()
+        .then(() => {
+          syncPrivacyOptionsButton();
+        })
+        .catch(() => {});
+    }, 300);
+  }
+
+  if (document.readyState === 'complete') {
+    scheduleAdMobInit();
+  } else {
+    window.addEventListener('load', scheduleAdMobInit, { once: true });
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'hidden') {
+      handleAppBackground();
+    } else if (document.visibilityState === 'visible') {
       getLocalPool(currentMode).catch(() => {});
     }
   });
 
+  // Native Capacitor app lifecycle & Android hardware back button handling
+  if (isNativeCapacitor()) {
+    const capApp = getCapacitorPlugin('App');
+    if (capApp && typeof capApp.addListener === 'function') {
+      capApp.addListener('appStateChange', (state) => {
+        if (state && state.isActive === false) {
+          handleAppBackground();
+        } else if (state && state.isActive === true) {
+          getLocalPool(currentMode).catch(() => {});
+        }
+      });
+      capApp.addListener('backButton', () => {
+        if (infoDialog && infoDialog.open) {
+          closeInfoDialog();
+          return;
+        }
+        if (typeof capApp.exitApp === 'function') {
+          capApp.exitApp();
+        }
+      });
+    }
+  }
+
   spinButton.addEventListener('click', handleSpin);
 
   document.addEventListener('keydown', (event) => {
+    if (infoDialog && infoDialog.open) return;
     const tag = document.activeElement && document.activeElement.tagName;
     if (
       event.code === 'Space' &&
       document.activeElement !== spinButton &&
       document.activeElement !== entryLink &&
-      tag !== 'INPUT'
+      tag !== 'INPUT' &&
+      tag !== 'BUTTON'
     ) {
       event.preventDefault();
       handleSpin();
     }
   });
 
-  // Register offline Service Worker for PWA installability on Android & iOS
-  if (
+  // Service Worker: PWA web only. Explicitly disable & clean up in native Capacitor shells
+  // so Android https://localhost never pins stale bundles across Play Store updates.
+  if (isNativeCapacitor()) {
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      navigator.serviceWorker.getRegistrations()
+        .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+        .catch(() => {});
+    }
+    if ('caches' in window && typeof caches.keys === 'function') {
+      caches.keys()
+        .then((keys) => Promise.all(
+          keys.filter((key) => key.startsWith('glossareel-')).map((key) => caches.delete(key))
+        ))
+        .catch(() => {});
+    }
+  } else if (
     'serviceWorker' in navigator &&
     (window.location.protocol === 'https:' ||
       window.location.hostname === 'localhost' ||
@@ -516,11 +776,6 @@
   }
 
   window.addEventListener('beforeunload', () => {
-    if (audio) {
-      audio.stopDrumroll();
-    }
-    if (activeFrameId !== null) {
-      cancelAnimationFrame(activeFrameId);
-    }
+    handleAppBackground();
   });
 })();
